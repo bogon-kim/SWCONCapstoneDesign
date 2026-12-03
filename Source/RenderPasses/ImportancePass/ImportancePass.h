@@ -92,7 +92,6 @@ public:
     virtual void                 execute(RenderContext* pRenderContext, const RenderData& renderData) override;
     virtual void                 renderUI(Gui::Widgets& widget) override;
     virtual bool                 onKeyEvent(const KeyboardEvent& keyEvent) override;
-    virtual bool                 onMouseEvent(const MouseEvent& mouseEvent) override;
 
     virtual void setScene(RenderContext* pRenderContext, const ref<Scene>& pScene) override
     {
@@ -120,7 +119,6 @@ private:
     FrameInput gatherFrameInput(double time, float dt);
     bool pollEnemyReadback(EnemySample& sample);
     void issueEnemyReadback(RenderContext* pRenderContext, uint32_t width, uint32_t height, double time);
-    bool isCustomCameraActive() const;
 
     ref<ComputePass> mpComputePass;
     ref<Scene>       mpScene;
@@ -133,7 +131,7 @@ private:
 
     // Input state (CPU 측 훅만, 렌더링 경로를 막지 않는다)
     bool    mKeyW = false, mKeyA = false, mKeyS = false, mKeyD = false;
-    bool    mFirePressed = false;   // left click fire (custom camera mode only), consumed by the next classification
+    bool    mFirePressed = false;   // F key fire, consumed by the next classification
 
     // Camera change detection
     float4x4 mPrevViewProj = float4x4::identity();

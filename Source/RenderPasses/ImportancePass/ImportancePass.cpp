@@ -150,38 +150,10 @@ bool ImportancePass::onKeyEvent(const KeyboardEvent& e)
     case Input::Key::A: mKeyA = v; break;
     case Input::Key::S: mKeyS = v; break;
     case Input::Key::D: mKeyD = v; break;
+    case Input::Key::F: if (e.type == KeyboardEvent::Type::KeyPressed) mFirePressed = true; break;
     default: return false;
     }
     return false; // do not consume; CameraController also needs it
-}
-
-// ---------------------------------------------------------------------------
-// Left click fires only in custom camera mode. In that mode the mouse look needs no button,
-// so the click is free. Not consumed; the camera still gets the event.
-bool ImportancePass::onMouseEvent(const MouseEvent& e)
-{
-    if (isCustomCameraActive() && e.type == MouseEvent::Type::ButtonDown && e.button == Input::MouseButton::Left)
-        mFirePressed = true;
-    return false;
-}
-
-// ---------------------------------------------------------------------------
-// Read-only: the mode is owned by CameraController (mUseCustomBehavior). This pass never writes it.
-bool ImportancePass::isCustomCameraActive() const
-{
-    if (!mpScene) return false;
-    const CameraController* pCtrl = mpScene->getCameraController();
-    if (!pCtrl) return false;
-
-    switch (mpScene->getCameraControllerType())
-    {
-    case Scene::CameraControllerType::FirstPerson:
-        return static_cast<const FirstPersonCameraController*>(pCtrl)->getUseCustomBehavior();
-    case Scene::CameraControllerType::SixDOF:
-        return static_cast<const SixDoFCameraController*>(pCtrl)->getUseCustomBehavior();
-    default:
-        return false; // Orbiter has no custom behavior
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -643,8 +615,7 @@ void ImportancePass::renderUI(Gui::Widgets& widget)
     widget.text(fmt::format("enemy px {}  visible {}  center {}", sig.enemyPixels, sig.enemyVisible, sig.centerHit));
     widget.text(fmt::format("latency {} f  objectID {}", sig.enemyLatencyFrames, mObjectIdConnected ? "on" : "OFF"));
     widget.text(fmt::format("theta {:.2f} deg  dtheta/dt {:.1f} deg/s", sig.theta, sig.dThetaDt));
-    widget.text(fmt::format("fire chunk {}  recent fire {}  ({})", sig.fireChunk, sig.recentFire,
-        isCustomCameraActive() ? "left click = fire" : "fire input off"));
+    widget.text(fmt::format("fire chunk {}  recent fire {}  (F key = fire)", sig.fireChunk, sig.recentFire));
     widget.text("Task config " + mConfigStatus);
     if (widget.button("Reload task config")) loadConfig();
     widget.text(std::string("Identify: ") + (mIdentifyColor ? "color (compare only)" : "tag"));
