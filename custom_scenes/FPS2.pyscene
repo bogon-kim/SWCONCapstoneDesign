@@ -1,0 +1,149 @@
+from falcor import *
+
+# ------------------------------------------------------------
+# 좌표계 / 치수 (사용자 스케치 기준)
+#   바닥: x -15 ~ 15, z 0 ~ 30, 두께 0.1 (윗면 y=0)
+#   벽: 높이 3, 블록 크기 x 10 x z 6
+#   Z 방향 복도 3개: x [-15,-12] / [-2,2] / [12,15]  (폭 3, 4, 3)
+#   X 방향 복도 4개: z [0,3] / [9,12] / [18,21] / [27,30]  (폭 3)
+#   벽 블록 6개: x 중심 -7, 7 / z 중심 6, 15, 24
+# 카메라: 위치 (0, 1.7, 1.5), 바라보는 점 (0, 1.7, 10)
+# 천장, 적, 아이템, 배경 오브젝트는 포함하지 않는다.
+# ------------------------------------------------------------
+
+# ------------------------------------------------------------
+# 1. 메시 생성 (단위 큐브를 Transform 으로 늘려 사용)
+# ------------------------------------------------------------
+cubeMesh = TriangleMesh.createCube()
+sphereMesh = TriangleMesh.createSphere(radius=0.5)
+
+# ------------------------------------------------------------
+# 2. 머티리얼 생성
+#    머티리얼 이름이 오브젝트 ID 태그로 쓰인다 (TaskConfig.json "tags")
+# ------------------------------------------------------------
+matFloor = StandardMaterial('Floor')
+matFloor.baseColor = float4(0.6, 0.6, 0.6, 1.0)
+matFloor.roughness = 0.9
+
+matWall = StandardMaterial('Wall')
+matWall.baseColor = float4(0.7, 0.7, 0.7, 1.0)
+matWall.roughness = 0.9
+
+# 적 머티리얼: 이름이 TaskConfig.json 의 "Enemy" 태그 목록에 있어야 Enemy 로 판정된다
+matEnemyRed = StandardMaterial('Enemy_Red')
+matEnemyRed.baseColor = float4(0.9, 0.1, 0.1, 1.0)
+matEnemyRed.roughness = 0.5
+
+matEnemyYellow = StandardMaterial('Enemy_Yellow')
+matEnemyYellow.baseColor = float4(0.95, 0.85, 0.1, 1.0)
+matEnemyYellow.roughness = 0.5
+
+matEnemyBlue = StandardMaterial('Enemy_Blue')
+matEnemyBlue.baseColor = float4(0.1, 0.2, 0.9, 1.0)
+matEnemyBlue.roughness = 0.5
+
+# ------------------------------------------------------------
+# 3. 메시를 SceneBuilder에 등록
+# ------------------------------------------------------------
+floorMeshID = sceneBuilder.addTriangleMesh(cubeMesh, matFloor)
+wallMeshID  = sceneBuilder.addTriangleMesh(cubeMesh, matWall)
+enemyRedMeshID    = sceneBuilder.addTriangleMesh(sphereMesh, matEnemyRed)
+enemyYellowMeshID = sceneBuilder.addTriangleMesh(sphereMesh, matEnemyYellow)
+enemyBlueMeshID   = sceneBuilder.addTriangleMesh(sphereMesh, matEnemyBlue)
+
+# ------------------------------------------------------------
+# 4. 바닥 (30 x 30, 중심 (0, 0, 15))
+# ------------------------------------------------------------
+floorNodeID = sceneBuilder.addNode('floor', Transform(
+    scaling=float3(30, 0.1, 30),
+    translation=float3(0, -0.05, 15)
+))
+sceneBuilder.addMeshInstance(floorNodeID, floorMeshID)
+
+# ------------------------------------------------------------
+# 5. 벽 블록 6개 (10 x 3 x 6, 바닥 위에 세움)
+# ------------------------------------------------------------
+WALL_H = 3.0
+WALL_W = 10.0   # X 방향 크기
+WALL_D = 6.0    # Z 방향 크기
+WALL_X = [-7.0, 7.0]              # 왼쪽 / 오른쪽 열의 중심 x
+WALL_Z = [6.0, 15.0, 24.0]        # 행의 중심 z (작은 값 → 큰 값)
+
+for ix, cx in enumerate(WALL_X):
+    for iz, cz in enumerate(WALL_Z):
+        nodeID = sceneBuilder.addNode(f'wall_{ix}_{iz}', Transform(
+            scaling=float3(WALL_W, WALL_H, WALL_D),
+            translation=float3(cx, WALL_H / 2, cz)
+        ))
+        sceneBuilder.addMeshInstance(nodeID, wallMeshID)
+
+# ------------------------------------------------------------
+# 6. 카메라
+# ------------------------------------------------------------
+camera = Camera('MainCamera')
+camera.position    = float3(0, 1.7, 1.5)
+camera.target      = float3(0, 1.7, 10)
+camera.up          = float3(0, 1, 0)
+camera.focalLength = 21
+sceneBuilder.addCamera(camera)
+
+# ------------------------------------------------------------
+# 7. 조명
+# ------------------------------------------------------------
+dirLight = DistantLight('Sun')
+dirLight.direction = float3(0, -1, 0)
+dirLight.intensity = float3(5, 5, 5)
+dirLight.angle = 0.1
+sceneBuilder.addLight(dirLight)
+
+# ------------------------------------------------------------
+# 8. 방 전체를 감싸는 외곽 벽
+#    바닥 바깥쪽에 두께 0.5로 세운다. 내부 치수(30 x 30)는 그대로 둔다.
+#    측면 벽은 z -0.5 ~ 30.5, 앞·뒤 벽은 x -15.5 ~ 15.5 로 잡아 모서리를 메운다.
+# ------------------------------------------------------------
+OUTER_T = 0.5
+sideWallLen  = 31.0
+frontWallLen = 31.0
+sideWallX = 15.0 + OUTER_T / 2
+frontWallZ_near = -OUTER_T / 2
+frontWallZ_far  = 30.0 + OUTER_T / 2
+
+outerWalls = [
+    ('outer_left',  float3(-sideWallX, WALL_H / 2, 15.0),        float3(OUTER_T, WALL_H, sideWallLen)),
+    ('outer_right', float3( sideWallX, WALL_H / 2, 15.0),        float3(OUTER_T, WALL_H, sideWallLen)),
+    ('outer_front', float3(0.0, WALL_H / 2, frontWallZ_near),    float3(frontWallLen, WALL_H, OUTER_T)),
+    ('outer_back',  float3(0.0, WALL_H / 2, frontWallZ_far),     float3(frontWallLen, WALL_H, OUTER_T)),
+]
+for name, pos, size in outerWalls:
+    nodeID = sceneBuilder.addNode(name, Transform(scaling=size, translation=pos))
+    sceneBuilder.addMeshInstance(nodeID, wallMeshID)
+
+# ------------------------------------------------------------
+# 9. 왕복하는 구형 적 3개
+#    각 적은 두 끝 점 사이를 선형으로 왕복한다 (Cycle).
+#    주기 = 왕복 시간: 0 → 끝 점 A → 끝 점 B → 끝 점 A
+# ------------------------------------------------------------
+ENEMY_Y = 1.7
+ENEMY_X_A = -10.0
+ENEMY_X_B = 10.0
+
+enemies = [
+    # (노드 이름, 메시, 주기(초), 끝 점 z)
+    ('enemy_red',    enemyRedMeshID,    8.0, 10.5),   # 느림, 맨 앞 복도
+    ('enemy_yellow', enemyYellowMeshID, 6.0, 19.5),   # 중간, 가운데 복도
+    ('enemy_blue',   enemyBlueMeshID,   4.0, 28.5),   # 빠름, 맨 뒤 복도
+]
+
+for name, meshID, period, z in enemies:
+    pointA = float3(ENEMY_X_A, ENEMY_Y, z)
+    pointB = float3(ENEMY_X_B, ENEMY_Y, z)
+    nodeID = sceneBuilder.addNode(name, Transform(translation=pointA))
+    sceneBuilder.addMeshInstance(nodeID, meshID)
+
+    anim = Animation(f'{name}_patrol', nodeID, period)
+    anim.postInfinityBehavior = Animation.Behavior.Cycle
+    anim.interpolationMode = Animation.InterpolationMode.Linear
+    anim.addKeyframe(0.0,           Transform(translation=pointA))
+    anim.addKeyframe(period / 2.0,  Transform(translation=pointB))
+    anim.addKeyframe(period,        Transform(translation=pointA))
+    sceneBuilder.addAnimation(anim)

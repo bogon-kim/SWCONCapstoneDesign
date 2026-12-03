@@ -6,7 +6,7 @@
         "rampSec": 0.2
     },
     "tags": {
-        "Enemy": ["Enemy"],
+        "Enemy": ["Enemy", "Enemy_Red", "Enemy_Yellow", "Enemy_Blue"],
         "Item": ["Item"],
         "Wall": ["Wall"],
         "Floor": ["Floor"]
