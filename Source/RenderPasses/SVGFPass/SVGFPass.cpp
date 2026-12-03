@@ -211,7 +211,7 @@ void SVGFPass::execute(RenderContext* pRenderContext, const RenderData& renderDa
         // Grab linear z and its derivative and also pack the normal into
         // the last two channels of the mpLinearZAndNormalFbo.
         {
-            FALCOR_PROFILE(pRenderContext, "SVGF/LinearZ");
+            FALCOR_PROFILE(pRenderContext, "SVGF.LinearZ");
             computeLinearZAndNormal(pRenderContext, pLinearZTexture, pWorldNormalTexture);
         }
 
@@ -221,7 +221,7 @@ void SVGFPass::execute(RenderContext* pRenderContext, const RenderData& renderDa
         // per-pixel history length in mpCurReprojFbo.
         ref<Texture> pPrevLinearZAndNormalTexture = renderData.getTexture(kInternalBufferPreviousLinearZAndNormal);
         {
-            FALCOR_PROFILE(pRenderContext, "SVGF/Reprojection");
+            FALCOR_PROFILE(pRenderContext, "SVGF.Reprojection");
             computeReprojection(
                 pRenderContext,
                 pAlbedoTexture,
@@ -237,7 +237,7 @@ void SVGFPass::execute(RenderContext* pRenderContext, const RenderData& renderDa
         // estimate its variance, storing the result into a float4 in
         // mpPingPongFbo[0].  Takes mpCurReprojFbo as input.
         {
-            FALCOR_PROFILE(pRenderContext, "SVGF/FilteredMoments");
+            FALCOR_PROFILE(pRenderContext, "SVGF.FilteredMoments");
             computeFilteredMoments(pRenderContext);
         }
 
@@ -246,7 +246,7 @@ void SVGFPass::execute(RenderContext* pRenderContext, const RenderData& renderDa
         // the value of mFeedbackTap), save the filtered illumination for
         // next time into mpFilteredPastFbo.
         {
-            FALCOR_PROFILE(pRenderContext, "SVGF/Atrous");
+            FALCOR_PROFILE(pRenderContext, "SVGF.Atrous");
             computeAtrousDecomposition(pRenderContext, pAlbedoTexture);
         }
 
@@ -256,7 +256,7 @@ void SVGFPass::execute(RenderContext* pRenderContext, const RenderData& renderDa
         perImageCB["gEmission"] = pEmissionTexture;
         perImageCB["gIllumination"] = mpPingPongFbo[0]->getColorTexture(0);
         {
-            FALCOR_PROFILE(pRenderContext, "SVGF/Modulate");
+            FALCOR_PROFILE(pRenderContext, "SVGF.Modulate");
             mpFinalModulate->execute(pRenderContext, mpFinalFbo);
         }
 

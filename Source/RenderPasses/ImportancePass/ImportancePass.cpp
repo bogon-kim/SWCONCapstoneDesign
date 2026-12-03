@@ -2,6 +2,8 @@
 #include "RenderGraph/RenderPassStandardFlags.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <fstream>
 
 namespace
@@ -28,6 +30,52 @@ const std::string kInMetalness      = "metalness";
 const std::string kOutImportance    = "importance";
 const std::string kOutImportanceVis = "importanceVis";
 const std::string kOutTagMap        = "tagMap";
+
+// ---- CPU 구간 측정 (chrono). 측정할 때만 IMP_CPU_PROFILE 을 1 로 바꾼다. ----
+#ifndef IMP_CPU_PROFILE
+#define IMP_CPU_PROFILE 0
+#endif
+#if IMP_CPU_PROFILE
+#define IMP_CPU_MARK(k) cpuMark[k] = std::chrono::steady_clock::now()
+
+// 측정 지점. 구간 = 연속된 두 지점 사이의 CPU 시간.
+enum CpuMark : size_t
+{
+    kMarkStart,
+    kMarkPoll,
+    kMarkGather,
+    kMarkClassify,
+    kMarkTagRebuild,
+    kMarkCbFill,
+    kMarkReadbackBegin,
+    kMarkReadbackEnd,
+    kMarkCount
+};
+using CpuMarks = std::array<std::chrono::steady_clock::time_point, kMarkCount>;
+
+// 한 프레임의 구간 시간(ms)을 CSV 한 줄로 쓴다. 첫 호출 때 헤더를 쓴다.
+void writeCpuProfileRow(const CpuMarks& m)
+{
+    static std::ofstream ofs("imp_cpu_profile.csv");
+    static bool header = false;
+    if (!header)
+    {
+        ofs << "poll_ms,gather_ms,classify_ms,tag_rebuild_ms,cb_fill_ms,readback_issue_ms,execute_total_ms\n";
+        header = true;
+    }
+    auto ms = [&](size_t a, size_t b) { return std::chrono::duration<double, std::milli>(m[b] - m[a]).count(); };
+    ofs << ms(kMarkStart, kMarkPoll) << ','
+        << ms(kMarkPoll, kMarkGather) << ','
+        << ms(kMarkGather, kMarkClassify) << ','
+        << ms(kMarkClassify, kMarkTagRebuild) << ','
+        << ms(kMarkTagRebuild, kMarkCbFill) << ','
+        << ms(kMarkReadbackBegin, kMarkReadbackEnd) << ','
+        << ms(kMarkStart, kMarkReadbackEnd) << '\n';
+    ofs.flush();
+}
+#else
+#define IMP_CPU_MARK(k) ((void)0)
+#endif
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -371,6 +419,10 @@ void ImportancePass::issueEnemyReadback(RenderContext* pRenderContext, uint32_t 
 void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& renderData)
 {
     FALCOR_PROFILE(pRenderContext, "ImportancePass");
+#if IMP_CPU_PROFILE
+    CpuMarks cpuMark;
+#endif
+    IMP_CPU_MARK(kMarkStart);
     // Delta-time
     const auto now = std::chrono::steady_clock::now();
     if (mFirstTick) mStartTick = now;
@@ -386,10 +438,13 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     const bool hasEnemy = pollEnemyReadback(enemy);
     if (hasEnemy)
         mLastEnemy = enemy;
+    IMP_CPU_MARK(kMarkPoll);
 
     // 2) Task 판정 (CPU) -> constant buffer 로 GPU 에 전달
     const FrameInput input = gatherFrameInput(time, dt);
+    IMP_CPU_MARK(kMarkGather);
     mCB.activeTask = static_cast<uint32_t>(mClassifier.update(input, hasEnemy ? &enemy : nullptr));
+    IMP_CPU_MARK(kMarkClassify);
 
     mObjectIdConnected = renderData.getTexture(kInObjID) != nullptr;
 
@@ -402,6 +457,7 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
 
     if (mTagTableDirty)
         rebuildInstanceTags();
+    IMP_CPU_MARK(kMarkTagRebuild);
 
     // Fill constant buffer
     mCB.frameDim[0]       = w;
@@ -443,11 +499,12 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     // 적 영역 가중치 α (R-5.4): 적이 보이면 올리고 안 보이면 내린다 (벽시계 시간 기준)
     mEnemyAlpha = updateAlphaRamp(mEnemyAlpha, sig.enemyVisible, dt, mAlphaParams);
     mCB.enemyAlpha = mEnemyAlpha;
+    IMP_CPU_MARK(kMarkCbFill);
 
     // ---- 1) 태그 맵 (R-2.3). 메인 패스와 적 영역 맵이 이 결과를 읽는다 ----
     ensureFieldTextures(w, h);
     {
-        FALCOR_PROFILE(pRenderContext, "ImportancePass/Tag");
+        FALCOR_PROFILE(pRenderContext, "ImportancePass.Tag");
         auto tagVar = mpTagPass->getRootVar();
         tagVar["CB"].setBlob(&mCB, sizeof(mCB));
         tagVar["gDiffuseOpacity"] = renderData.getTexture(kInDiffuseOpacity);
@@ -472,7 +529,7 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     fieldCB.frameDim[1] = h;
     fieldCB.sigmaPx     = sigma;
     {
-        FALCOR_PROFILE(pRenderContext, "ImportancePass/JFA_init");
+        FALCOR_PROFILE(pRenderContext, "ImportancePass.JFA_init");
         auto initVar = mpFieldInitPass->getRootVar();
         initVar["FieldCB"].setBlob(&fieldCB, sizeof(fieldCB));
         initVar["gTagIn"]   = mpTagMap;
@@ -484,7 +541,7 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     ref<Texture> pSeedIn = mpSeedA, pSeedOut = mpSeedB;
     for (const uint32_t step : jfaSteps(sigma))
     {
-        FALCOR_PROFILE(pRenderContext, fmt::format("ImportancePass/JFA_step_{}", step));
+        FALCOR_PROFILE(pRenderContext, fmt::format("ImportancePass.JFA_step_{}", step));
         ref<ComputePass> pStep = getJfaStepPass(step);
         auto stepVar = pStep->getRootVar();
         stepVar["FieldCB"].setBlob(&fieldCB, sizeof(fieldCB));
@@ -496,7 +553,7 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
         std::swap(pSeedIn, pSeedOut);
     }
     {
-        FALCOR_PROFILE(pRenderContext, "ImportancePass/JFA_final");
+        FALCOR_PROFILE(pRenderContext, "ImportancePass.JFA_final");
         auto finalVar = mpFieldFinalPass->getRootVar();
         finalVar["FieldCB"].setBlob(&fieldCB, sizeof(fieldCB));
         finalVar["gTagIn"]   = mpTagMap;
@@ -548,17 +605,22 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
 
     // Dispatch
     {
-        FALCOR_PROFILE(pRenderContext, "ImportancePass/Main");
+        FALCOR_PROFILE(pRenderContext, "ImportancePass.Main");
         pRenderContext->clearUAV(mpEnemyStatsBuf->getUAV().get(), uint4(0));
         mpComputePass->execute(pRenderContext, w, h);
     }
 
     // 적 통계를 비동기 readback 으로 넘긴다
+    IMP_CPU_MARK(kMarkReadbackBegin);
     {
-        FALCOR_PROFILE(pRenderContext, "ImportancePass/ReadbackIssue");
+        FALCOR_PROFILE(pRenderContext, "ImportancePass.ReadbackIssue");
         issueEnemyReadback(pRenderContext, w, h, time);
     }
+    IMP_CPU_MARK(kMarkReadbackEnd);
     mFrame++;
+#if IMP_CPU_PROFILE
+    writeCpuProfileRow(cpuMark);
+#endif
 }
 
 // ---------------------------------------------------------------------------

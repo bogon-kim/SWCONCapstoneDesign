@@ -155,7 +155,7 @@ void GBufferRT::execute(RenderContext* pRenderContext, const RenderData& renderD
     }
 
     {
-        FALCOR_PROFILE(pRenderContext, "GBufferRT/Trace");
+        FALCOR_PROFILE(pRenderContext, "GBufferRT.Trace");
         mUseTraceRayInline ? executeCompute(pRenderContext, renderData) : executeRaytrace(pRenderContext, renderData);
     }
 

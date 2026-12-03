@@ -221,7 +221,7 @@ void ErrorMeasurePass::execute(RenderContext* pRenderContext, const RenderData& 
 
 void ErrorMeasurePass::runDifferencePass(RenderContext* pRenderContext, const RenderData& renderData)
 {
-    FALCOR_PROFILE(pRenderContext, "ErrorMeasure/Difference");
+    FALCOR_PROFILE(pRenderContext, "ErrorMeasure.Difference");
     // Bind textures.
     ref<Texture> pSourceTexture = renderData.getTexture(kInputChannelSourceImage);
 
@@ -248,7 +248,7 @@ void ErrorMeasurePass::runDifferencePass(RenderContext* pRenderContext, const Re
 
 void ErrorMeasurePass::runReductionPasses(RenderContext* pRenderContext, const RenderData& renderData)
 {
-    FALCOR_PROFILE(pRenderContext, "ErrorMeasure/Reduction");
+    FALCOR_PROFILE(pRenderContext, "ErrorMeasure.Reduction");
     float4 error;
     mpParallelReduction->execute(pRenderContext, mpDifferenceTexture, ParallelReduction::Type::Sum, &error);
 
