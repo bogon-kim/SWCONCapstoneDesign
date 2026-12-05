@@ -20,9 +20,9 @@
     },
     "task": {
         "omegaScan": 30.0,
-        "omegaFlick": 150.0,
+        "omegaFlick": 100.0,
         "omegaFlickExit": 60.0,
-        "k": 50.0,
+        "flickOffAimWindowSec": 0.3,
         "thetaTrack": 3.0,
         "thetaTrackFire": 6.0,
         "thetaTrackExitMargin": 2.0,

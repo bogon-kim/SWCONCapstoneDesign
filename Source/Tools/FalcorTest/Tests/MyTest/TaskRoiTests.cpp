@@ -9,7 +9,7 @@ namespace
 {
 const float kAspect = 16.f / 9.f;
 
-// 기본 파라미터: 원 반지름 0.2, 띠 반높이 0.15, 경로 반너비 0.15, 회랑 반너비 0.04
+// 기본 파라미터: 원 반지름 0.2, 경로 반너비 0.15, 회랑 반너비 0.04
 RoiInput makeInput(UserTask task, float u, float v)
 {
     RoiInput in;
@@ -22,6 +22,9 @@ RoiInput makeInput(UserTask task, float u, float v)
 
 // 높이 단위 거리 d 만큼 떨어진 UV 가로 위치 (가로는 종횡비로 나눈다)
 float uOffset(float heightUnits) { return heightUnits / kAspect; }
+
+// ROI 안인지 (점수 > 0)
+bool inTaskRoi(const RoiInput& in) { return taskRoiScore(in) > 0.f; }
 } // namespace
 
 // ---- Hold ----
@@ -41,6 +44,17 @@ CPU_TEST(TaskRoi_CircleIsNotStretchedByAspect)
     EXPECT(horizontal && vertical);
 }
 
+// 점수는 중심 1, 원 가장자리 0 으로 원형 분포를 이룬다.
+CPU_TEST(TaskRoi_HoldScoreFallsOffFromCenter)
+{
+    EXPECT(std::fabs(taskRoiScore(makeInput(UserTask::Hold, 0.5f, 0.5f)) - 1.f) < 1e-5f);
+    const float half = taskRoiScore(makeInput(UserTask::Hold, 0.5f + uOffset(0.1f), 0.5f));
+    EXPECT(std::fabs(half - 0.5f) < 1e-4f);                                      // 반지름의 절반
+    const float mid = taskRoiScore(makeInput(UserTask::Hold, 0.5f, 0.5f + 0.1f));  // 세로도 같은 거리면 같은 점수
+    EXPECT(std::fabs(mid - half) < 1e-4f);
+    EXPECT(taskRoiScore(makeInput(UserTask::Hold, 0.5f + uOffset(0.2f), 0.5f)) < 1e-4f); // 가장자리 0
+}
+
 CPU_TEST(TaskRoi_HoldIgnoresTags)
 {
     RoiInput in = makeInput(UserTask::Hold, 0.9f, 0.9f);
@@ -49,27 +63,25 @@ CPU_TEST(TaskRoi_HoldIgnoresTags)
 }
 
 // ---- Scan ----
-CPU_TEST(TaskRoi_ScanBandIsHorizontalAndBiasedToRotation)
+// 점수는 가로 위치에만 의존하며, 회전 방향 쪽일수록 높다 (오른쪽 회전이면 오른쪽 끝 1, 왼쪽 끝 0).
+CPU_TEST(TaskRoi_ScanScoreIsBiasedToRotation)
 {
     RoiInput right = makeInput(UserTask::Scan, 0.9f, 0.5f);
     right.scanDirX = 1.f;
-    EXPECT(inTaskRoi(right));              // 회전 방향(오른쪽) 쪽은 안
-
-    RoiInput left = makeInput(UserTask::Scan, 0.1f, 0.5f);
-    left.scanDirX = 1.f;
-    EXPECT(!inTaskRoi(left));              // 반대쪽 끝은 밖
+    EXPECT(taskRoiScore(right) > taskRoiScore(makeInput(UserTask::Scan, 0.1f, 0.5f)) + 0.5f);
 
     RoiInput mirrored = makeInput(UserTask::Scan, 0.1f, 0.5f);
     mirrored.scanDirX = -1.f;
-    EXPECT(inTaskRoi(mirrored));           // 방향을 뒤집으면 왼쪽이 안
+    EXPECT(taskRoiScore(mirrored) > 0.5f);  // 방향을 뒤집으면 왼쪽이 높다
 }
 
-CPU_TEST(TaskRoi_ScanBandIsThinVertically)
+CPU_TEST(TaskRoi_ScanScoreIgnoresVerticalPosition)
 {
-    RoiInput in = makeInput(UserTask::Scan, 0.5f, 0.1f);
-    EXPECT(!inTaskRoi(in));                // 세로로 멀리 떨어진 곳은 띠 밖
-    in = makeInput(UserTask::Scan, 0.5f, 0.5f);
-    EXPECT(inTaskRoi(in));
+    RoiInput top = makeInput(UserTask::Scan, 0.8f, 0.1f);
+    top.scanDirX = 1.f;
+    RoiInput bottom = makeInput(UserTask::Scan, 0.8f, 0.9f);
+    bottom.scanDirX = 1.f;
+    EXPECT(std::fabs(taskRoiScore(top) - taskRoiScore(bottom)) < 1e-6f); // 띠 없이 화면 전체
 }
 
 // ---- Traverse ----
@@ -84,7 +96,7 @@ CPU_TEST(TaskRoi_TraverseKeepsCenterAndPathWallsAndFloor)
 
     RoiInput pathWall = makeInput(UserTask::Traverse, 0.5f, 0.9f);
     pathWall.tag = ObjectTag::Wall;
-    EXPECT(inTaskRoi(pathWall));           // 진행 경로 위의 벽
+    EXPECT(!inTaskRoi(pathWall));          // 진행 경로 위의 벽은 제외 (바닥만)
 }
 
 CPU_TEST(TaskRoi_TraverseExcludesOffPathAndNonStructureTags)

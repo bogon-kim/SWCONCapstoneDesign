@@ -286,7 +286,8 @@ struct PathTracer
         path.dir = cameraRay.dir;
 
         // Create sample generator.
-        const uint maxSpp = kSamplesPerPixel > 0 ? kSamplesPerPixel : kMaxSamplesPerPixel;
+        // 시드 stride는 고정 spp 모드와 가변 spp 모드에서 동일해야 A/B의 난수열이 일치한다.
+        const uint maxSpp = kMaxSamplesPerPixel;
         path.sg = SampleGenerator(pixel, params.seed * maxSpp + path.getSampleIdx());
 
         // Load the primary hit info from the V-buffer.

@@ -40,7 +40,7 @@ cbuffer CB
     uint   enemyValid;
     uint   identifyMode;        // 0 태그, 1 색상
     float  scanDirX;
-    float  bandHalfHeightUV;
+    float  _padScan;
     float  corridorHalfWidthUV;
     uint   instanceCount;       // 태그 표 항목 수
     float  enemyAlpha;

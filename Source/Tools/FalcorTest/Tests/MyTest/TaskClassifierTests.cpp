@@ -175,6 +175,39 @@ CPU_TEST(TaskClassifier_LowOmegaEndsFlick)
     EXPECT(s.c.getTask() != UserTask::Flick);
 }
 
+// 최근에 조준 밖이었던 적이 없으면 (계속 조준 중인 채로 빨리 돌려도) Flick 이 아니다.
+CPU_TEST(TaskClassifier_FlickNeedsRecentOffAim)
+{
+    Sim s;
+    s.step(0.f, kZero);
+    s.stepEnemy(30, 1.f); // 조준 상태가 0.5초 이어진다 (조준 밖 기록 없음)
+    const EnemySample e = s.enemyAt(kFocalPx * std::tan(1.f * kPi / 180.f));
+    s.step(4.f, kZero, false, &e);
+    EXPECT(s.c.getTask() != UserTask::Flick);
+}
+
+// 조준 밖이었던 시각에서 0.3초 안이면 Flick, 넘으면 Flick 이 아니다.
+CPU_TEST(TaskClassifier_FlickOffAimWindow)
+{
+    const float offsetPx1 = kFocalPx * std::tan(1.f * kPi / 180.f);
+
+    Sim recent;
+    recent.step(0.f, kZero);
+    recent.stepEnemy(1, 10.f);  // 조준 밖
+    recent.stepEnemy(3, 1.f);   // 0.05초 뒤 조준
+    EnemySample e = recent.enemyAt(offsetPx1);
+    recent.step(4.f, kZero, false, &e);
+    EXPECT(recent.c.getTask() == UserTask::Flick);
+
+    Sim stale;
+    stale.step(0.f, kZero);
+    stale.stepEnemy(1, 10.f);
+    stale.stepEnemy(30, 1.f);   // 0.5초 뒤 조준
+    e = stale.enemyAt(offsetPx1);
+    stale.step(4.f, kZero, false, &e);
+    EXPECT(stale.c.getTask() != UserTask::Flick);
+}
+
 CPU_TEST(TaskClassifier_ThetaTrackHysteresis)
 {
     Sim s;

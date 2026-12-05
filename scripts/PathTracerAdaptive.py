@@ -23,7 +23,7 @@ def render_graph_AdaptivePathTracer():
     ImportancePass = createPass("ImportancePass")
     g.addPass(ImportancePass, "ImportancePass")
 
-    SampleCountPass = createPass("SampleCountPass")
+    SampleCountPass = createPass("SampleCountPass", {'sTarget': 4})  # 예산 B = 4 · 픽셀 수 (A=Baseline의 4spp와 일치)
     g.addPass(SampleCountPass, "SampleCountPass")
 
     PathTracer = createPass("PathTracer", {'samplesPerPixel': 1})

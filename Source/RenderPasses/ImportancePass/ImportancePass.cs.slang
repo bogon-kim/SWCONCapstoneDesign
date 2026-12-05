@@ -66,7 +66,7 @@ cbuffer CB
     uint   enemyValid;          // 120: 적이 가시이면 1
     uint   identifyMode;        // 124: 0 태그 기반, 1 색상 기반 (비교용)
     float  scanDirX;            // 128: 회전 방향 -1..+1
-    float  bandHalfHeightUV;    // 132: Scan 띠 반높이 (높이 단위)
+    float  _padScan;            // 132: (미사용, Scan 은 띠가 아니라 가로 기울기 점수다)
     float  corridorHalfWidthUV; // 136: Flick 회랑 반너비 (높이 단위)
     uint   instanceCount;       // 140: 태그 표 항목 수 (TagPass 용)
     float  enemyAlpha;          // 144: R-5.4 α (램프 적용 값)
@@ -240,42 +240,39 @@ float3 heatmap(float t)
         : lerp(float3(0.f, 1.f, 0.f), float3(1.f, 0.f, 0.f), t * 2.f - 1.f); // 초록 → 빨강
 }
 
-// task 별 ROI 판정 (R-5.1). TaskRoi.cpp 의 inTaskRoi() 와 같은 식이어야 한다.
-// 원·타원·회랑은 종횡비를 반영해 높이 단위로 계산한다. 바운딩 박스만 UV 단위다.
-bool inTaskRoi(float2 uv, uint tag)
+// task 별 ROI 점수 0..1 (R-5.1). TaskRoi.cpp 의 taskRoiScore() 와 같은 식이어야 한다.
+// 원·회랑은 종횡비를 반영해 높이 단위로 계산한다. 바운딩 박스만 UV 단위다. 0 이면 ROI 밖이다.
+float taskRoiScore(float2 uv, uint tag)
 {
     float aspect = float(frameDim.x) / float(frameDim.y);
     float2 q = float2(uv.x * aspect, uv.y);
     float2 c = float2(centerUV.x * aspect, centerUV.y);
-    float2 dc = q - c;
-    bool inCircle = length(dc) <= centerRadiusUV;
+    float dist = length(q - c);
+    bool inCircle = dist <= centerRadiusUV;
 
-    if (activeTask == 0u) return inCircle; // Hold
-    if (activeTask == 1u)                  // Scan: 회전 방향으로 치우친 수평 타원
+    if (activeTask == 0u)                  // Hold: 원형 분포, 중심 1 -> 원 가장자리 0
+        return inCircle ? 1.f - dist / max(centerRadiusUV, 1e-6f) : 0.f;
+    if (activeTask == 1u)                  // Scan: 가로 위치가 회전 방향 쪽일수록 높다 (가운데 0.5)
+        return saturate(0.5f + scanDirX * (uv.x - 0.5f));
+    if (activeTask == 2u)                  // Traverse: 중심 원 + 경로 위 Floor
     {
-        float ecx = (0.5f + 0.25f * scanDirX) * aspect;
-        float2 d = (q - float2(ecx, 0.5f)) / float2(0.5f * aspect, bandHalfHeightUV);
-        return dot(d, d) <= 1.f;
-    }
-    if (activeTask == 2u)                  // Traverse: 중심 원 + 경로 위 Wall / Floor
-    {
-        if (inCircle) return true;
+        if (inCircle) return 1.f;
         bool onPath = abs(q.x - 0.5f * aspect) <= pathHalfWidthUV;
-        return onPath && (tag == 3u || tag == 4u);
+        return (onPath && tag == 4u) ? 1.f : 0.f;
     }
 
     // Track / Flick: 적이 가시일 때만
-    if (enemyValid == 0u) return false;
+    if (enemyValid == 0u) return 0.f;
     bool inBox = all(uv >= enemyBBox.xy) && all(uv <= enemyBBox.zw);
-    if (inBox) return true;
-    if (activeTask != 4u) return false;    // Track 은 박스만
+    if (inBox) return 1.f;
+    if (activeTask != 4u) return 0.f;      // Track 은 박스만
 
     // Flick: 조준점 -> 적 중심 선분에서 반너비 이내 (선분 끝을 넘지 않는다)
     float2 b = float2(enemyCentroidUV.x * aspect, enemyCentroidUV.y);
     float2 ab = b - c;
     float len2 = dot(ab, ab);
     float t = (len2 > 1e-12f) ? saturate(dot(q - c, ab) / len2) : 0.f;
-    return length(q - (c + t * ab)) <= corridorHalfWidthUV;
+    return length(q - (c + t * ab)) <= corridorHalfWidthUV ? 1.f : 0.f;
 }
 
 // 그룹 단위 적 마스크 통계 (공유 메모리에서 모은 뒤 그룹당 global atomic 으로 기록)
@@ -357,7 +354,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupIndex : SV_Gro
     float taskImp = 0.f;
 
     // task ROI 템플릿 (R-5.1) 과 적 영역 (R-5.3): I = max(I_task, α · I_enemy)
-    float taskRoi = inTaskRoi(uv, pixelTag) ? taskImportance : 0.f;
+    float taskRoi = taskImportance * taskRoiScore(uv, pixelTag);
     float enemyTerm = enemyAlpha * gEnemyRoi[pixel];
     taskImp = max(taskRoi, enemyTerm);
 

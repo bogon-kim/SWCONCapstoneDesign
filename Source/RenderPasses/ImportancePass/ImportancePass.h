@@ -66,7 +66,7 @@ public:
         uint32_t enemyValid;         // 120
         uint32_t identifyMode;       // 124 0 태그, 1 색상
         float    scanDirX;           // 128 회전 방향 -1..+1
-        float    bandHalfHeightUV;   // 132 Scan 띠 반높이
+        float    _padScan;           // 132 (미사용)
         float    corridorHalfWidthUV; // 136 Flick 회랑 반너비
         uint32_t instanceCount;      // 140 태그 표 항목 수
         float    enemyAlpha;         // 144 R-5.4 α (램프 적용 값)
@@ -180,7 +180,6 @@ private:
     float mMotionB           = 3.10f;
     float mMotionC           = 0.35f;
     float mCenterWeightMin   = 0.50f;
-    float mBandHalfHeightUV  = 0.15f;  // Scan 띠 반높이 (높이 단위)
     float mPathHalfWidthUV   = 0.15f;  // Traverse 경로 반너비 (높이 단위)
     float mCorridorHalfWidthUV = 0.04f; // Flick 회랑 반너비 (높이 단위)
 

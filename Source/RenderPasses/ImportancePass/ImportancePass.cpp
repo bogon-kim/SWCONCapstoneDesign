@@ -185,7 +185,7 @@ void ImportancePass::loadConfig()
         c.omegaScan            = task.value("omegaScan", c.omegaScan);
         c.omegaFlick           = task.value("omegaFlick", c.omegaFlick);
         c.omegaFlickExit       = task.value("omegaFlickExit", c.omegaFlickExit);
-        c.k                    = task.value("k", c.k);
+        c.flickOffAimWindowSec = task.value("flickOffAimWindowSec", c.flickOffAimWindowSec);
         c.thetaTrack           = task.value("thetaTrack", c.thetaTrack);
         c.thetaTrackFire       = task.value("thetaTrackFire", c.thetaTrackFire);
         c.thetaTrackExitMargin = task.value("thetaTrackExitMargin", c.thetaTrackExitMargin);
@@ -418,6 +418,14 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     mCB.activeTask = static_cast<uint32_t>(mClassifier.update(input, hasEnemy ? &enemy : nullptr));
     IMP_CPU_MARK(kMarkClassify);
 
+    // [디버그] Flick 후보 구간의 신호를 기록한다: 적이 보이고 ω 가 ω_scan 이상이거나, 이미 Flick 인 프레임.
+    {
+        const TaskSignals& sig = mClassifier.getSignals();
+        if (sig.enemyVisible && (sig.omega >= mClassifier.getConfig().omegaScan || mClassifier.getTask() == UserTask::Flick))
+            logInfo("ImportancePass: flick-debug task={} omega={:.1f} dTheta/dt={:.1f} theta={:.2f} fire={} latencyFrames={}",
+                toString(mClassifier.getTask()), sig.omega, sig.dThetaDt, sig.theta, sig.fire, sig.enemyLatencyFrames);
+    }
+
     mObjectIdConnected = renderData.getTexture(kInObjID) != nullptr;
 
     // Fetch output textures
@@ -454,7 +462,6 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     mCB.motionC           = mMotionC;
     mCB.centerWeightMin   = mCenterWeightMin;
     mCB.pathHalfWidthUV     = mPathHalfWidthUV;
-    mCB.bandHalfHeightUV    = mBandHalfHeightUV;
     mCB.corridorHalfWidthUV = mCorridorHalfWidthUV;
 
     // ROI 입력 (R-5.1): 적 바운딩 박스와 중심은 readback 으로 1~3 프레임 늦은 값이다
@@ -627,7 +634,6 @@ void ImportancePass::renderUI(Gui::Widgets& widget)
     widget.var("Motion B",           mMotionB,            0.0f,  8.0f,  0.05f);
     widget.var("Motion C",           mMotionC,            0.0f,  2.0f,  0.01f);
     widget.var("Center weight min",  mCenterWeightMin,    0.0f,  1.0f,  0.01f);
-    widget.var("Scan band half height", mBandHalfHeightUV,   0.0f,  0.5f,  0.005f);
     widget.var("Traverse path half width", mPathHalfWidthUV, 0.0f,  0.5f,  0.005f);
     widget.var("Flick corridor half width", mCorridorHalfWidthUV, 0.0f, 0.2f, 0.002f);
 }

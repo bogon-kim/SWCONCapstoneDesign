@@ -35,7 +35,7 @@ struct TaskConfig
     float omegaScan            = 30.f;   // °/s
     float omegaFlick           = 150.f;  // °/s
     float omegaFlickExit       = 60.f;   // °/s
-    float k                    = 50.f;   // Flick 진입: dθ/dt ≤ -k (°/s)
+    float flickOffAimWindowSec = 0.3f;   // s, Flick 진입: 이 시간 안에 θ > θ_track 이었어야 한다
     float thetaTrack           = 3.f;    // °, Track 진입
     float thetaTrackFire       = 6.f;    // °, 최근 발사 후 Track 진입
     float thetaTrackExitMargin = 2.f;    // °, Track 해제 = 진입 + margin
@@ -89,6 +89,7 @@ struct TaskSignals
     uint32_t enemyPixels = 0;
     bool     fire = false;            // ⑩ 이번 프레임 발사
     bool     recentFire = false;      // 최근 recentFireWindowSec 안에 발사
+    bool     recentOffAim = false;    // 최근 flickOffAimWindowSec 안에 적이 보이고 θ > θ_track 이었음
     uint32_t fireChunk = 0;           // 사격 묶음 번호 (0 = 아직 발사 없음)
     uint32_t enemyLatencyFrames = 0;  // 적 신호가 몇 프레임 늦은 값인지
 };
@@ -134,4 +135,7 @@ private:
 
     bool   mHasFired = false;
     double mLastFireTime = 0.0;
+
+    bool   mHasOffAim = false;        // 적이 조준 밖(θ > θ_track)으로 보인 적이 있는지
+    double mLastOffAimTime = 0.0;
 };

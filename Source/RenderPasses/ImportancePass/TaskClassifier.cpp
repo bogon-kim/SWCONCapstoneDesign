@@ -147,7 +147,8 @@ UserTask TaskClassifier::classifyRaw(bool& flickExited) const
     }
 
     // 같은 프레임에 Flick 을 끝내고 다시 들어가지 않는다.
-    if (!flickExited && s.enemyVisible && s.omega >= c.omegaFlick && s.dThetaDt <= -c.k)
+    // 진입: 적이 보이고, 카메라가 빠르게 돌고 있고, 최근에 조준 밖이었다 (R-4.8).
+    if (!flickExited && s.enemyVisible && s.omega >= c.omegaFlick && s.recentOffAim)
         return UserTask::Flick;
 
     // θ_track 진입/해제 히스테리시스 (R-4.4)
@@ -167,6 +168,14 @@ UserTask TaskClassifier::update(const FrameInput& input, const EnemySample* pEne
     updateCameraSignals(input);
     updateEnemySignals(input, pEnemy);
     updateFire(input);
+
+    // Flick 진입 조건용: 적이 보이면서 조준 밖(θ > θ_track)이었던 마지막 시각 (R-4.8)
+    if (mSignals.enemyVisible && mSignals.theta > mConfig.thetaTrack)
+    {
+        mHasOffAim     = true;
+        mLastOffAimTime = input.time;
+    }
+    mSignals.recentOffAim = mHasOffAim && (input.time - mLastOffAimTime) <= mConfig.flickOffAimWindowSec;
 
     bool flickExited = false;
     const UserTask raw = classifyRaw(flickExited);
