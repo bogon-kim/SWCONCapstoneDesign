@@ -43,16 +43,6 @@ def render_graph_AdaptivePathTracer():
     })
     g.addPass(SVGFPass, "SVGFPass")
 
-    # ErrorMeasurePass 추가: PSNR 기반 정량 평가를 위해 그래프에 통합
-    # ComputeSquaredDifference=True 로 MSE 모드 활성화, IgnoreBackground=True 로 배경 제외
-    ErrorMeasurePass = createPass("ErrorMeasurePass", {
-        'ComputeSquaredDifference': True,   # MSE(L2) 모드 사용
-        'ComputeAverage': True,             # RGB 평균 오차 계산
-        'IgnoreBackground': True,           # WorldPosition 입력으로 배경 픽셀 제외
-        'UseLoadedReference': False,        # Reference 입력 채널 사용 (외부 파일 불필요)
-    })
-    g.addPass(ErrorMeasurePass, "ErrorMeasurePass")
-
     # ToneMapper 삭제: 최종 출력을 float32 HDR(.exr)로 보존하기 위해 제거
 
     # OverlayPass: 화면 중앙 크로스헤어 오버레이 (ImGui DrawList 방식)
@@ -89,14 +79,8 @@ def render_graph_AdaptivePathTracer():
     g.addEdge("GBufferRT.posW",        "SVGFPass.WorldPosition")       
     g.addEdge("GBufferRT.linearZ",     "SVGFPass.LinearZ")              
 
-    # 5. ErrorMeasurePass 연결
-    # SVGFPass.Filtered image -> ErrorMeasurePass.Source  (평가 대상 이미지)
-    # GBufferRT.linearZ       -> ErrorMeasurePass.WorldPosition  (배경 제거용)
-    g.addEdge("SVGFPass.Filtered image", "ErrorMeasurePass.Source")
-    g.addEdge("GBufferRT.linearZ",       "ErrorMeasurePass.WorldPosition")
-
-    # 6. OverlayPass 연결: ErrorMeasurePass 출력을 받아 크로스헤어 오버레이 후 최종 출력
-    g.addEdge("ErrorMeasurePass.Output",  "OverlayPass.input")
+    # 5. OverlayPass 연결: SVGF 출력을 받아 크로스헤어 오버레이 후 최종 출력
+    g.addEdge("SVGFPass.Filtered image", "OverlayPass.input")
 
     # --- Output -----------------------------------------------------------
     # 최종 출력: OverlayPass.output (크로스헤어 오버레이 적용)

@@ -34,14 +34,6 @@ def render_graph_PathTracerBaseline():
     })
     g.addPass(SVGFPass, "SVGFPass")
 
-    ErrorMeasurePass = createPass("ErrorMeasurePass", {
-        'ComputeSquaredDifference': True,   # MSE(L2) 모드 사용
-        'ComputeAverage': True,             # RGB 평균 오차 계산
-        'IgnoreBackground': True,           # WorldPosition 입력으로 배경 픽셀 제외
-        'UseLoadedReference': False,        # Reference 입력 채널 사용 (외부 파일 불필요)
-    })
-    g.addPass(ErrorMeasurePass, "ErrorMeasurePass")
-
     OverlayPass = createPass("OverlayPass")
     g.addPass(OverlayPass, "OverlayPass")
 
@@ -58,10 +50,7 @@ def render_graph_PathTracerBaseline():
     g.addEdge("GBufferRT.posW",        "SVGFPass.WorldPosition")       
     g.addEdge("GBufferRT.linearZ",     "SVGFPass.LinearZ") 
 
-    g.addEdge("SVGFPass.Filtered image", "ErrorMeasurePass.Source")
-    g.addEdge("GBufferRT.linearZ",       "ErrorMeasurePass.WorldPosition")
-
-    g.addEdge("ErrorMeasurePass.Output",  "OverlayPass.input")
+    g.addEdge("SVGFPass.Filtered image", "OverlayPass.input")
 
     # --- Output -----------------------------------------------------------
     g.markOutput("OverlayPass.output")

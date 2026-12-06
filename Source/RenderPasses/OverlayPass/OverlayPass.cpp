@@ -12,7 +12,7 @@ extern "C" FALCOR_API_EXPORT void registerPlugin(Falcor::PluginRegistry& registr
 namespace
 {
 const ChannelList kInputChannels = {
-    {"input", "", "Input buffer", true, ResourceFormat::RGBA32Float},
+    {"input", "", "Input buffer", true, ResourceFormat::Unknown},
 };
 
 const ChannelList kOutputChannels = {
