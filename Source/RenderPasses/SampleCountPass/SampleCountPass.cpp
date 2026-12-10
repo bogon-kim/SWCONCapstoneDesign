@@ -21,6 +21,8 @@ namespace
     const std::string kPropSTarget    = "sTarget";
     const std::string kPropMaxSamples = "maxSamples";
     const std::string kPropEpsilon    = "epsilon";
+    const std::string kPropLogBudget  = "logBudget";         ///< [디버그]
+    const std::string kPropConstImp   = "constantImportance"; ///< [디버그]
 }
 
 // ===========================================================================
@@ -57,6 +59,11 @@ SampleCountPass::SampleCountPass(ref<Device> pDevice, const Properties& props)
         sizeof(int32_t), 4u,
         ResourceBindFlags::UnorderedAccess | ResourceBindFlags::ShaderResource,
         MemoryType::DeviceLocal, nullptr, false);
+    mpStats = mpDevice->createStructuredBuffer(
+        sizeof(uint32_t), kStatCount,
+        ResourceBindFlags::UnorderedAccess | ResourceBindFlags::ShaderResource,
+        MemoryType::DeviceLocal, nullptr, false);
+    mpStatsStaging = mpDevice->createBuffer(kStatCount * sizeof(uint32_t), ResourceBindFlags::None, MemoryType::ReadBack);
 }
 
 void SampleCountPass::parseProperties(const Properties& props)
@@ -66,6 +73,8 @@ void SampleCountPass::parseProperties(const Properties& props)
         if      (key == kPropSTarget)    mSTarget    = value;
         else if (key == kPropMaxSamples) mMaxSamples = value;
         else if (key == kPropEpsilon)    mEpsilon    = value;
+        else if (key == kPropLogBudget)  mLogBudget  = value;
+        else if (key == kPropConstImp)   mConstImportance = value;
         else logWarning("SampleCountPass: Unknown property '{}'.", key);
     }
 }
@@ -76,6 +85,8 @@ Properties SampleCountPass::getProperties() const
     props[kPropSTarget]    = mSTarget;
     props[kPropMaxSamples] = mMaxSamples;
     props[kPropEpsilon]    = mEpsilon;
+    props[kPropLogBudget]  = mLogBudget;
+    props[kPropConstImp]   = mConstImportance;
     return props;
 }
 
@@ -126,10 +137,13 @@ void SampleCountPass::execute(RenderContext* pRenderContext, const RenderData& r
     cb.maxSpp      = mMaxSamples;
     cb.epsilon     = mEpsilon;
     cb.wMax        = 1.f + mEpsilon;
+    cb.statsOn        = mLogBudget ? 1u : 0u;
+    cb.constImportance = mConstImportance;
 
     // 히스토그램과 보정 카운터는 매 프레임 0 으로 시작한다.
     pRenderContext->clearUAV(mpHist->getUAV().get(), uint4(0));
     pRenderContext->clearUAV(mpDelta->getUAV().get(), uint4(0));
+    pRenderContext->clearUAV(mpStats->getUAV().get(), uint4(0));
 
     // ---- 1) 가중치 히스토그램 ----
     {
@@ -189,8 +203,36 @@ void SampleCountPass::execute(RenderContext* pRenderContext, const RenderData& r
         var["gScale"]          = mpScale;
         var["gDelta"]          = mpDelta;
         var["gSampleCountVis"] = pSampleCountVis; ///< nullptr 도 허용 (셰이더에서 guard)
+        var["gStats"]          = mpStats;
         mpFinalPass->execute(pRenderContext, w, h);
     }
+
+    if (mLogBudget)
+        logBudgetStats(pRenderContext, cb.budget, w * h);
+}
+
+// [디버그] 이번 프레임의 최종 spp 합과 목표 B 를 비교해 로그로 남긴다.
+// GPU 를 기다리므로 시간 측정 run 에서는 켜지 않는다.
+void SampleCountPass::logBudgetStats(RenderContext* pRenderContext, uint32_t budget, uint32_t numPixels)
+{
+    pRenderContext->uavBarrier(mpStats.get());
+    pRenderContext->copyResource(mpStatsStaging.get(), mpStats.get());
+    pRenderContext->submit(true);
+
+    const auto* s = static_cast<const uint32_t*>(mpStatsStaging->map());
+    const uint32_t sum   = s[0];
+    const uint32_t at1   = s[1];
+    const uint32_t atMax = s[2];
+    const uint32_t maxV  = s[4];
+    const uint32_t minV  = mMaxSamples + 1u - s[3];   // 역으로 저장한 값을 되돌린다
+    mpStatsStaging->unmap();
+
+    const int64_t diff = static_cast<int64_t>(sum) - static_cast<int64_t>(budget);
+    const double  avg  = static_cast<double>(sum) / numPixels;
+    logInfo("[SampleCount] frame {}: target B={} actual={} diff={} avg={:.3f} min={} max={} at1={:.4f} atMax={:.4f} constImp={}",
+        mLogFrame, budget, sum, diff, avg, minV, maxV,
+        static_cast<double>(at1) / numPixels, static_cast<double>(atMax) / numPixels, mConstImportance);
+    mLogFrame++;
 }
 
 // ===========================================================================
@@ -214,6 +256,14 @@ void SampleCountPass::renderUI(Gui::Widgets& widget)
     // epsilon: 가중치 바닥값 w = ε + I.
     widget.var("Weight floor (epsilon)", mEpsilon, 0.f, 1.f, 0.01f);
     widget.tooltip("w = epsilon + importance. Larger values flatten the distribution.");
+
+    // [디버그] 상수 중요도 (A/B bit 동일성 검사). 0 미만이면 끈다.
+    widget.var("Constant importance (debug, <0 = off)", mConstImportance, -1.f, 1.f, 0.01f);
+    widget.tooltip("Debug: if >= 0, every pixel uses this importance. With sTarget=N, B = N*pixels, so each pixel gets exactly N spp.");
+
+    // [디버그] 프레임별 예산 합계 로그 (GPU 동기화 발생)
+    widget.checkbox("Log budget per frame (debug)", mLogBudget);
+    widget.tooltip("Debug: logs target B, actual sum, min/max spp each frame. Forces a GPU sync; off for timing runs.");
 }
 
 extern "C" FALCOR_API_EXPORT void registerPlugin(Falcor::PluginRegistry& registry)

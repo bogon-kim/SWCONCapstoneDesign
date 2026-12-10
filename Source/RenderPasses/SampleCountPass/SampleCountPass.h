@@ -47,13 +47,21 @@ private:
         uint32_t maxSpp;       // 12
         float    epsilon;      // 16
         float    wMax;         // 20
-        uint32_t _p0, _p1;     // 24, 28
+        uint32_t statsOn;      // 24  [디버그] 통계 기록 여부
+        float    constImportance; // 28  [디버그] >= 0 이면 중요도 상수 고정 (-1 = 끔)
     };  // 32 bytes
+
+    static constexpr uint32_t kStatCount = 5;   ///< 디버그 통계 버퍼 원소 수
 
     // 설정 (속성·UI)
     uint32_t mSTarget    = 4u;    ///< 평균 spp. 예산 B = mSTarget · 픽셀 수
     uint32_t mMaxSamples = 16u;   ///< 픽셀당 최대 spp
     float    mEpsilon    = 0.1f;  ///< ε: 가중치 바닥값
+
+    // 디버그 설정
+    bool     mLogBudget       = false; ///< 프레임별 예산 합계를 로그로 남긴다 (CPU 동기화 발생, 검증 run 전용)
+    float    mConstImportance = -1.f;  ///< >= 0 이면 중요도를 상수로 고정 (A/B bit 동일성 검사용)
+    uint32_t mLogFrame        = 0u;    ///< 로그 프레임 번호
 
     // 5 개의 compute 패스 (같은 셰이더 파일, 진입점만 다르다)
     ref<ComputePass> mpHistPass;
@@ -66,4 +74,8 @@ private:
     ref<Buffer> mpHist;   ///< uint × HIST_SIZE (가중치·소수 부분 히스토그램, Σbase)
     ref<Buffer> mpScale;  ///< float × 1 (s)
     ref<Buffer> mpDelta;  ///< int × 4 (mode, thr, rem, ticket)
+    ref<Buffer> mpStats;        ///< uint × kStatCount (디버그 통계, GPU)
+    ref<Buffer> mpStatsStaging; ///< ReadBack 버퍼 (디버그 통계를 CPU 로 복사)
+
+    void logBudgetStats(RenderContext* pRenderContext, uint32_t budget, uint32_t numPixels);
 };

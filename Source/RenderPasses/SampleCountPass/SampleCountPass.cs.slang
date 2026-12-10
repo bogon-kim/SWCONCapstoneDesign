@@ -32,11 +32,12 @@ cbuffer CB
     uint   maxSpp;     // 픽셀당 최대 spp (16)
     float  epsilon;    // ε
     float  wMax;       // 1 + ε (가중치 최대값, 히스토그램 범위)
-    uint   _p0;
-    uint   _p1;
+    uint   statsOn;        // 디버그 통계 기록 여부 (0/1)
+    float  constImportance; // >= 0 이면 모든 픽셀의 중요도를 이 값으로 고정 (-1 = 끔)
 };
 
 Texture2D<float>    gImportance;     // I_p (ImportancePass 출력)
+RWStructuredBuffer<uint> gStats;     // [디버그] [0] Σspp [1] #(spp==1) [2] #(spp==maxSpp) [3] maxSpp+1−min [4] max
 RWTexture2D<uint>   gOutput;         // spp (R8Uint). baseMain 에서 base 를 먼저 쓰고 finalMain 에서 고친다
 RWTexture2D<float4> gSampleCountVis; // 시각화 (HAS_SAMPLE_COUNT_VIS 일 때만 쓴다)
 RWStructuredBuffer<uint> gHist;      // HIST_SIZE 개. 매 프레임 0 으로 지운다
@@ -56,6 +57,7 @@ uint fracBin(float f)
 
 float weightOf(uint2 p)
 {
+    if (constImportance >= 0.f) return epsilon + saturate(constImportance);   // [디버그] 상수 중요도
     return epsilon + saturate(gImportance[p]);
 }
 
@@ -216,6 +218,16 @@ void finalMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
     v = clamp(v, 1, int(maxSpp));
     gOutput[p] = uint(v);
+
+    // [디버그] 프레임 합계와 클램프 통계. statsOn 이 0 이면 아무것도 하지 않는다.
+    if (statsOn != 0u)
+    {
+        InterlockedAdd(gStats[0], uint(v));
+        if (v == 1)                 InterlockedAdd(gStats[1], 1u);
+        if (v == int(maxSpp))       InterlockedAdd(gStats[2], 1u);
+        InterlockedMax(gStats[3], uint(int(maxSpp) + 1 - v));   // 최소값은 역으로 저장
+        InterlockedMax(gStats[4], uint(v));
+    }
 
     // [디버그 시각화] 1spp → 파랑, 16spp → 빨강 (파랑→시안→초록→노랑→빨강)
 #if HAS_SAMPLE_COUNT_VIS
