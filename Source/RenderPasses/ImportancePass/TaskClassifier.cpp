@@ -147,8 +147,8 @@ UserTask TaskClassifier::classifyRaw(bool& flickExited) const
     }
 
     // 같은 프레임에 Flick 을 끝내고 다시 들어가지 않는다.
-    // 진입: 적이 보이고, 카메라가 빠르게 돌고 있고, 최근에 조준 밖이었다 (R-4.8).
-    if (!flickExited && s.enemyVisible && s.omega >= c.omegaFlick && s.recentOffAim)
+    // 진입: 적이 보이고, 적이 가까이 있고(θ ≤ thetaFlickMax), 카메라가 빠르게 돌고 있고, 최근에 조준 밖이었다 (R-4.8).
+    if (!flickExited && s.enemyVisible && s.theta <= c.thetaFlickMax && s.omega >= c.omegaFlick && s.recentOffAim)
         return UserTask::Flick;
 
     // θ_track 진입/해제 히스테리시스 (R-4.4)

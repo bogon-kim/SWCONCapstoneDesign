@@ -261,7 +261,7 @@ namespace Falcor
                 {
                     float3 sideway = cross(viewDir, normalize(camUp));
 
-                    float2 mouseRotation = mIsLeftButtonDown ? mMouseDelta * mSpeedModifier : float2(0.f);
+                    float2 mouseRotation = mIsLeftButtonDown ? mMouseDelta * mMouseSensitivity : float2(0.f);
                     float2 gamepadRotation = anyGamepadRotation ? mGamepadRightStick * kGamepadRotationSpeed * elapsedTime : float2(0.f);
                     float2 rotation = mouseRotation + gamepadRotation;
 
@@ -284,7 +284,7 @@ namespace Falcor
                 if (b6DoF && mIsRightButtonDown)
                 {
                     // Rotate around x-axis
-                    quatf q = math::quatFromAngleAxis(mMouseDelta.x * mSpeedModifier, viewDir);
+                    quatf q = math::quatFromAngleAxis(mMouseDelta.x * mMouseSensitivity, viewDir);
                     float3x3 rot = math::matrixFromQuat(q);
                     camUp = mul(camUp, rot);
                     mpCamera->setUpVector(camUp);

@@ -215,6 +215,7 @@ namespace Falcor
         std::bitset<Direction::Count> mMovement;
 
         float mSpeedModifier = 1.0f;
+        float mMouseSensitivity = 3.0f;   ///< 마우스 회전 감도. 클수록 같은 드래그에 더 많이 회전
     };
 
     using FirstPersonCameraController = FirstPersonCameraControllerCommon<false>;

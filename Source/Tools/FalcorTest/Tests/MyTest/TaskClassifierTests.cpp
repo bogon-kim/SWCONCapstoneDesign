@@ -147,7 +147,7 @@ CPU_TEST(TaskClassifier_FlickEntersImmediatelyAndFireEndsIt)
     s.step(0.f, kZero, false, &e);
     EXPECT(s.c.getTask() == UserTask::Hold); // 적이 보여도 조준 전이면 비교전
 
-    e = s.enemyAt(200.f);
+    e = s.enemyAt(100.f); // θ ≈ 6° (thetaFlickMax 10° 이내)
     s.step(4.f, kZero, false, &e);
     EXPECT(s.c.getTask() == UserTask::Flick);
 
@@ -168,7 +168,7 @@ CPU_TEST(TaskClassifier_LowOmegaEndsFlick)
     s.step(0.f, kZero);
     EnemySample e = s.enemyAt(300.f);
     s.step(0.f, kZero, false, &e);
-    e = s.enemyAt(200.f);
+    e = s.enemyAt(100.f);
     s.step(4.f, kZero, false, &e);
     EXPECT(s.c.getTask() == UserTask::Flick);
     s.step(0.5f, kZero); // 30°/s < omegaFlickExit
@@ -184,6 +184,28 @@ CPU_TEST(TaskClassifier_FlickNeedsRecentOffAim)
     const EnemySample e = s.enemyAt(kFocalPx * std::tan(1.f * kPi / 180.f));
     s.step(4.f, kZero, false, &e);
     EXPECT(s.c.getTask() != UserTask::Flick);
+}
+
+// 적이 조준점에서 thetaFlickMax 보다 멀면 (조준 밖 이력이 있어도) Flick 이 아니다.
+CPU_TEST(TaskClassifier_FlickRequiresNearEnemy)
+{
+    const float offsetNear = kFocalPx * std::tan(6.f * kPi / 180.f);
+
+    Sim far;
+    far.step(0.f, kZero);
+    far.stepEnemy(1, 17.f);     // 조준 밖 (멀리)
+    far.stepEnemy(3, 1.f);      // 조준 상태로 잠깐
+    EnemySample e = far.enemyAt(kFocalPx * std::tan(17.f * kPi / 180.f));
+    far.step(4.f, kZero, false, &e);
+    EXPECT(far.c.getTask() != UserTask::Flick);
+
+    Sim near;
+    near.step(0.f, kZero);
+    near.stepEnemy(1, 17.f);
+    near.stepEnemy(3, 1.f);
+    e = near.enemyAt(offsetNear);
+    near.step(4.f, kZero, false, &e);
+    EXPECT(near.c.getTask() == UserTask::Flick);
 }
 
 // 조준 밖이었던 시각에서 0.3초 안이면 Flick, 넘으면 Flick 이 아니다.

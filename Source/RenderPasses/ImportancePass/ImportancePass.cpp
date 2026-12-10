@@ -186,6 +186,7 @@ void ImportancePass::loadConfig()
         c.omegaFlick           = task.value("omegaFlick", c.omegaFlick);
         c.omegaFlickExit       = task.value("omegaFlickExit", c.omegaFlickExit);
         c.flickOffAimWindowSec = task.value("flickOffAimWindowSec", c.flickOffAimWindowSec);
+        c.thetaFlickMax        = task.value("thetaFlickMax", c.thetaFlickMax);
         c.thetaTrack           = task.value("thetaTrack", c.thetaTrack);
         c.thetaTrackFire       = task.value("thetaTrackFire", c.thetaTrackFire);
         c.thetaTrackExitMargin = task.value("thetaTrackExitMargin", c.thetaTrackExitMargin);

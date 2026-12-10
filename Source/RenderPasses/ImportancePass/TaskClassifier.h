@@ -36,6 +36,7 @@ struct TaskConfig
     float omegaFlick           = 150.f;  // °/s
     float omegaFlickExit       = 60.f;   // °/s
     float flickOffAimWindowSec = 0.3f;   // s, Flick 진입: 이 시간 안에 θ > θ_track 이었어야 한다
+    float thetaFlickMax        = 10.f;   // °, Flick 진입: θ ≤ 이 값 (적이 조준점 가까이 있어야 한다)
     float thetaTrack           = 3.f;    // °, Track 진입
     float thetaTrackFire       = 6.f;    // °, 최근 발사 후 Track 진입
     float thetaTrackExitMargin = 2.f;    // °, Track 해제 = 진입 + margin

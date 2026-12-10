@@ -23,6 +23,7 @@
         "omegaFlick": 100.0,
         "omegaFlickExit": 60.0,
         "flickOffAimWindowSec": 0.3,
+        "thetaFlickMax": 10.0,
         "thetaTrack": 3.0,
         "thetaTrackFire": 6.0,
         "thetaTrackExitMargin": 2.0,
