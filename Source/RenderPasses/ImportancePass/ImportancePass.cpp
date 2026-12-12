@@ -53,16 +53,12 @@ enum CpuMark : size_t
 };
 using CpuMarks = std::array<std::chrono::steady_clock::time_point, kMarkCount>;
 
-// 한 프레임의 구간 시간(ms)을 CSV 한 줄로 쓴다. 첫 호출 때 헤더를 쓴다.
-void writeCpuProfileRow(const CpuMarks& m)
+const char kCpuProfileHeader[] =
+    "poll_ms,gather_ms,classify_ms,tag_rebuild_ms,cb_fill_ms,readback_issue_ms,execute_total_ms\n";
+
+// 한 프레임의 구간 시간(ms)을 CSV 한 줄로 쓴다.
+void writeCpuProfileRow(std::ofstream& ofs, const CpuMarks& m)
 {
-    static std::ofstream ofs("imp_cpu_profile.csv");
-    static bool header = false;
-    if (!header)
-    {
-        ofs << "poll_ms,gather_ms,classify_ms,tag_rebuild_ms,cb_fill_ms,readback_issue_ms,execute_total_ms\n";
-        header = true;
-    }
     auto ms = [&](size_t a, size_t b) { return std::chrono::duration<double, std::milli>(m[b] - m[a]).count(); };
     ofs << ms(kMarkStart, kMarkPoll) << ','
         << ms(kMarkPoll, kMarkGather) << ','
@@ -599,7 +595,29 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     IMP_CPU_MARK(kMarkReadbackEnd);
     mFrame++;
 #if IMP_CPU_PROFILE
-    writeCpuProfileRow(cpuMark);
+    // Profiler 캡처 구간과 같은 프레임만 기록한다
+    if (mCpuProfileOfs.is_open() && mpDevice->getProfiler()->isCapturing())
+        writeCpuProfileRow(mCpuProfileOfs, cpuMark);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+bool ImportancePass::isCpuProfileBuild()
+{
+    return IMP_CPU_PROFILE != 0;
+}
+
+void ImportancePass::setCpuProfilePath(const std::string& path)
+{
+    if (mCpuProfileOfs.is_open())
+        mCpuProfileOfs.close();
+    mCpuProfilePath = path;
+#if IMP_CPU_PROFILE
+    if (!path.empty())
+    {
+        mCpuProfileOfs.open(path);
+        mCpuProfileOfs << kCpuProfileHeader;
+    }
 #endif
 }
 
@@ -643,7 +661,15 @@ void ImportancePass::renderUI(Gui::Widgets& widget)
 // Plugin.h 의 registerClass<BaseT, T>() 오버로드를 사용:
 //   BaseT = RenderPass  (plugin base class, defines PluginInfo / PluginCreate)
 //   T     = ImportancePass  (concrete class, provides kPluginType / kPluginInfo / create)
+static void regImportancePass(pybind11::module& m)
+{
+    pybind11::class_<ImportancePass, RenderPass, ref<ImportancePass>> pass(m, "ImportancePass");
+    pass.def_property_readonly("cpuProfileBuild", [](const ImportancePass&) { return ImportancePass::isCpuProfileBuild(); });
+    pass.def_property("cpuProfilePath", &ImportancePass::getCpuProfilePath, &ImportancePass::setCpuProfilePath);
+}
+
 extern "C" FALCOR_API_EXPORT void registerPlugin(Falcor::PluginRegistry& registry)
 {
     registry.registerClass<RenderPass, ImportancePass>();
+    ScriptBindings::registerBinding(regImportancePass);
 }

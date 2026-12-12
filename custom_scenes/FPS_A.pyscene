@@ -1,4 +1,14 @@
 from falcor import *
+import sys
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
+
+# 재생할 task: 'hold', 'scan', 'traverse', 'track', 'flick'
+from Experiments import config
+_cfg = config.PRESETS[config.CURRENT_PRESET]["pyscene"]
+TASK = _cfg["TASK"]
 
 # ------------------------------------------------------------
 # 좌표계 / 치수 (사용자 스케치 기준)
@@ -81,8 +91,12 @@ for ix, cx in enumerate(WALL_X):
 # 6. 카메라
 # ------------------------------------------------------------
 camera = Camera('MainCamera')
-camera.position    = float3(0, 1.7, 1.5)
-camera.target      = float3(0, 1.7, 10)
+if TASK in ('track', 'flick'):
+    camera.position    = float3(0, 1.7, 18)
+    camera.target      = float3(0, 0, 30)
+else:
+    camera.position    = float3(0, 1.7, 1.5)
+    camera.target      = float3(0, 0, 20)
 camera.up          = float3(0, 1, 0)
 camera.focalLength = 21
 sceneBuilder.addCamera(camera)
@@ -129,7 +143,7 @@ ENEMY_X_B = 10.0
 
 enemies = [
     # (노드 이름, 메시, 주기(초), 끝 점 z)
-    ('enemy_red', enemyRedMeshID, 10.0, 25),   # 중간, 가운데 복도
+    ('enemy_red', enemyRedMeshID, 20.0, 25),   # 중간, 가운데 복도
 ]
 
 for name, meshID, period, z in enemies:
@@ -145,3 +159,17 @@ for name, meshID, period, z in enemies:
     anim.addKeyframe(period / 2.0,  Transform(translation=pointB))
     anim.addKeyframe(period,        Transform(translation=pointA))
     sceneBuilder.addAnimation(anim)
+
+# ------------------------------------------------------------
+# 10. 카메라 녹화 애니메이션  
+# ------------------------------------------------------------
+# TASK 에 해당하는 녹화 애니메이션 파일을 같은 네임스페이스에서 실행한다 (_cam_anim 등록)
+_RECORDED_ANIM_FILES = {
+    'scan': 'scan_keys_anim.py',
+    'traverse': 'traverse_keys_anim.py',
+    'track': 'track_keys_anim.py', 
+    # 'flick': 'flick_keys_anim.py',   # 추후 추가
+}
+if TASK in _RECORDED_ANIM_FILES:
+    _anim_path = Path(__file__).resolve().parent.parent / 'Experiments' / 'New' / 'recordings' / _RECORDED_ANIM_FILES[TASK]
+    exec(_anim_path.read_text(encoding='utf-8'))

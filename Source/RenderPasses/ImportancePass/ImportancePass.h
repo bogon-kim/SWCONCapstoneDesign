@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <string>
 
 using namespace Falcor;
 
@@ -99,6 +101,12 @@ public:
         mTagTableDirty = true;   // 인스턴스 태그 표를 다시 만든다 (R-2.2)
     }
 
+    // chrono CPU 측정 (IMP_CPU_PROFILE). Python 에서 CSV 경로를 지정하고,
+    // Profiler 캡처 중인 프레임만 기록한다. 빈 경로는 파일을 닫는다.
+    static bool isCpuProfileBuild();
+    void setCpuProfilePath(const std::string& path);
+    const std::string& getCpuProfilePath() const { return mCpuProfilePath; }
+
 private:
     // 적 마스크 통계 readback 슬롯. GPU 가 같은 슬롯을 쓰는 중에는 map() 하지 않는다 (R-4.7).
     struct ReadbackSlot
@@ -140,6 +148,10 @@ private:
     std::chrono::steady_clock::time_point mStartTick;
     std::chrono::steady_clock::time_point mLastTick;
     bool mFirstTick = true;
+
+    // chrono CPU 측정 출력 (IMP_CPU_PROFILE)
+    std::string   mCpuProfilePath;
+    std::ofstream mCpuProfileOfs;
 
     // GPU resources
     ImportanceCB mCB           = {};
