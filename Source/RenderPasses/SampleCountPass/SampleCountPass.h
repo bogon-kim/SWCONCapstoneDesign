@@ -57,6 +57,9 @@ private:
     uint32_t mSTarget    = 4u;    ///< 평균 spp. 예산 B = mSTarget · 픽셀 수
     uint32_t mMaxSamples = 16u;   ///< 픽셀당 최대 spp
     float    mEpsilon    = 0.1f;  ///< ε: 가중치 바닥값
+    bool     mFastAllocation = true;  ///< v1: 누적합 Solve, 그룹 Hist/Base (R-1.1). 끄면 v0 경로 (T-06: S-7.2 scan 1.5%p 초과를 사용자가 예외 승인하여 기본값 true)
+    bool     mGroupHist = false;      ///< [디버그] Hist 만 그룹 단위로 (T-05 단계별 비교). fastAllocation 이면 항상 켜진다
+    bool     mGroupBase = false;      ///< [디버그] Base 만 그룹 단위로 (T-05 단계별 비교). fastAllocation 이면 항상 켜진다
 
     // 디버그 설정
     bool     mLogBudget       = false; ///< 프레임별 예산 합계를 로그로 남긴다 (CPU 동기화 발생, 검증 run 전용)
@@ -69,6 +72,11 @@ private:
     ref<ComputePass> mpBasePass;
     ref<ComputePass> mpDeltaPass;
     ref<ComputePass> mpFinalPass;
+
+    // v1 경로 (fastAllocation). 같은 셰이더 파일의 다른 진입점이다.
+    ref<ComputePass> mpSolveFastPass;
+    ref<ComputePass> mpHistGroupPass;
+    ref<ComputePass> mpBaseGroupPass;
 
     // 공유 버퍼
     ref<Buffer> mpHist;   ///< uint × HIST_SIZE (가중치·소수 부분 히스토그램, Σbase)

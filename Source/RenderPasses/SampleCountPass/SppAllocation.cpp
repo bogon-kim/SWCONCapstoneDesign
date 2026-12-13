@@ -157,3 +157,61 @@ std::vector<uint32_t> allocateSpp(const std::vector<float>& importance, const Sp
     }
     return spp;
 }
+
+// ---------------------------------------------------------------------------
+// 누적합 기반 F(s)  (SampleCountPass.cs.slang 의 solveFastMain 과 같은 식)
+// ---------------------------------------------------------------------------
+namespace
+{
+float binRep(uint32_t b, float wMax)
+{
+    return (static_cast<float>(b) + 0.5f) / static_cast<float>(kWeightBins) * wMax;
+}
+
+// s · rep_b ≥ thr 인 첫 bin 을 [lo, kWeightBins] 범위에서 찾는다. rep_b 는 단조 증가이므로 이분 탐색이 된다.
+uint32_t firstBinAtLeast(float s, float thr, uint32_t lo, float wMax)
+{
+    uint32_t a = lo;
+    uint32_t e = kWeightBins;
+    while (a < e)
+    {
+        const uint32_t m = (a + e) / 2;
+        if (s * binRep(m, wMax) >= thr) e = m;
+        else                            a = m + 1;
+    }
+    return a;
+}
+} // namespace
+
+WeightPrefix buildWeightPrefix(const std::vector<float>& importance, const SppParams& params)
+{
+    const float eps = params.epsilon;
+    const float wMax = 1.f + eps;
+
+    std::vector<uint32_t> count(kWeightBins, 0u);
+    for (float v : importance)
+        count[weightBin(eps + std::clamp(v, 0.f, 1.f), wMax)]++;
+
+    WeightPrefix pre;
+    pre.wMax = wMax;
+    pre.maxSpp = params.maxSpp;
+    pre.C.assign(kWeightBins + 1, 0u);
+    pre.W.assign(kWeightBins + 1, 0.f);
+    for (uint32_t b = 0; b < kWeightBins; b++)
+    {
+        pre.C[b + 1] = pre.C[b] + count[b];
+        pre.W[b + 1] = pre.W[b] + static_cast<float>(count[b]) * binRep(b, wMax);
+    }
+    return pre;
+}
+
+double evalFPrefix(const WeightPrefix& pre, float s)
+{
+    const float maxSpp = static_cast<float>(pre.maxSpp);
+    const uint32_t bLo = firstBinAtLeast(s, 1.f, 0u, pre.wMax);      // s·rep ≥ 1 인 첫 bin
+    const uint32_t bHi = firstBinAtLeast(s, maxSpp, bLo, pre.wMax);  // s·rep ≥ maxSpp 인 첫 bin
+
+    return static_cast<double>(pre.C[bLo])                                  // [0, bLo): 1 spp
+         + static_cast<double>(s) * static_cast<double>(pre.W[bHi] - pre.W[bLo]) // [bLo, bHi): s·rep
+         + static_cast<double>(pre.C[kWeightBins] - pre.C[bHi]) * maxSpp;  // [bHi, end): maxSpp
+}

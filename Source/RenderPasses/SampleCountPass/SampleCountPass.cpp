@@ -23,6 +23,9 @@ namespace
     const std::string kPropEpsilon    = "epsilon";
     const std::string kPropLogBudget  = "logBudget";         ///< [디버그]
     const std::string kPropConstImp   = "constantImportance"; ///< [디버그]
+    const std::string kPropFastAlloc  = "fastAllocation";     ///< v1 경로 (누적합 Solve, 그룹 Hist/Base)
+    const std::string kPropGroupHist  = "groupHist";          ///< [디버그] Hist 만 그룹 단위
+    const std::string kPropGroupBase  = "groupBase";          ///< [디버그] Base 만 그룹 단위
 }
 
 // ===========================================================================
@@ -45,6 +48,9 @@ SampleCountPass::SampleCountPass(ref<Device> pDevice, const Properties& props)
     mpBasePass  = makePass("baseMain");
     mpDeltaPass = makePass("deltaMain");
     mpFinalPass = makePass("finalMain");
+    mpSolveFastPass = makePass("solveFastMain");
+    mpHistGroupPass = makePass("histGroupMain");
+    mpBaseGroupPass = makePass("baseGroupMain");
 
     // 버퍼 크기는 해상도와 무관하다 (히스토그램 bin 수 고정).
     mpHist = mpDevice->createStructuredBuffer(
@@ -75,6 +81,9 @@ void SampleCountPass::parseProperties(const Properties& props)
         else if (key == kPropEpsilon)    mEpsilon    = value;
         else if (key == kPropLogBudget)  mLogBudget  = value;
         else if (key == kPropConstImp)   mConstImportance = value;
+        else if (key == kPropFastAlloc)  mFastAllocation  = value;
+        else if (key == kPropGroupHist)  mGroupHist       = value;
+        else if (key == kPropGroupBase)  mGroupBase       = value;
         else logWarning("SampleCountPass: Unknown property '{}'.", key);
     }
 }
@@ -87,6 +96,9 @@ Properties SampleCountPass::getProperties() const
     props[kPropEpsilon]    = mEpsilon;
     props[kPropLogBudget]  = mLogBudget;
     props[kPropConstImp]   = mConstImportance;
+    props[kPropFastAlloc]  = mFastAllocation;
+    props[kPropGroupHist]  = mGroupHist;
+    props[kPropGroupBase]  = mGroupBase;
     return props;
 }
 
@@ -145,38 +157,44 @@ void SampleCountPass::execute(RenderContext* pRenderContext, const RenderData& r
     pRenderContext->clearUAV(mpDelta->getUAV().get(), uint4(0));
     pRenderContext->clearUAV(mpStats->getUAV().get(), uint4(0));
 
+    // v1 이면 그룹 단위 진입점을 쓴다 (같은 FALCOR_PROFILE 이름을 유지한다, R-1.7).
+    // groupHist / groupBase 는 디버그용으로 Hist 또는 Base 만 따로 바꿔 비교할 때 쓴다.
+    const ref<ComputePass> pHistPass  = (mFastAllocation || mGroupHist) ? mpHistGroupPass : mpHistPass;
+    const ref<ComputePass> pSolvePass = mFastAllocation ? mpSolveFastPass : mpSolvePass;
+    const ref<ComputePass> pBasePass  = (mFastAllocation || mGroupBase) ? mpBaseGroupPass : mpBasePass;
+
     // ---- 1) 가중치 히스토그램 ----
     {
         FALCOR_PROFILE(pRenderContext, "SampleCountPass.Hist");
-        auto var = mpHistPass->getRootVar();
+        auto var = pHistPass->getRootVar();
         var["CB"].setBlob(&cb, sizeof(cb));
         var["gImportance"] = pImportance;
         var["gHist"]       = mpHist;
-        mpHistPass->execute(pRenderContext, w, h);
+        pHistPass->execute(pRenderContext, w, h);
     }
     pRenderContext->uavBarrier(mpHist.get());
 
     // ---- 2) s 찾기 (1 스레드) ----
     {
         FALCOR_PROFILE(pRenderContext, "SampleCountPass.Solve");
-        auto var = mpSolvePass->getRootVar();
+        auto var = pSolvePass->getRootVar();
         var["CB"].setBlob(&cb, sizeof(cb));
         var["gHist"]  = mpHist;
         var["gScale"] = mpScale;
-        mpSolvePass->execute(pRenderContext, 1u, 1u);
+        pSolvePass->execute(pRenderContext, 1u, 1u);
     }
     pRenderContext->uavBarrier(mpScale.get());
 
     // ---- 3) 정수 부분 base 와 소수 부분 히스토그램 ----
     {
         FALCOR_PROFILE(pRenderContext, "SampleCountPass.Base");
-        auto var = mpBasePass->getRootVar();
+        auto var = pBasePass->getRootVar();
         var["CB"].setBlob(&cb, sizeof(cb));
         var["gImportance"] = pImportance;
         var["gOutput"]     = pOutput;
         var["gHist"]       = mpHist;
         var["gScale"]      = mpScale;
-        mpBasePass->execute(pRenderContext, w, h);
+        pBasePass->execute(pRenderContext, w, h);
     }
     pRenderContext->uavBarrier(mpHist.get());
     pRenderContext->uavBarrier(pOutput.get());

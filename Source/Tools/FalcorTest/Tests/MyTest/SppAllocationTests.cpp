@@ -125,4 +125,91 @@ CPU_TEST(SppAllocation_EpsilonKeepsFloor)
     EXPECT(spp[0] < spp[1]);
     EXPECT(total(spp) == p.budget);
 }
+
+// ---- 누적합 F(s) (R-2.8, S-2.4) ----
+
+// 기존 allocateSpp() 의 F(s) 를 그대로 직접 합한 기준값 (bin 대표값 사용)
+double directF(const std::vector<float>& imp, const SppParams& p, float sc)
+{
+    const float eps = p.epsilon;
+    const float wMax = 1.f + eps;
+    const float maxSpp = static_cast<float>(p.maxSpp);
+    std::vector<double> cnt(kWeightBins, 0.0);
+    for (float v : imp)
+        cnt[weightBin(eps + std::clamp(v, 0.f, 1.f), wMax)] += 1.0;
+    double sum = 0.0;
+    for (uint32_t b = 0; b < kWeightBins; b++)
+    {
+        if (cnt[b] == 0.0) continue;
+        const float rep = (static_cast<float>(b) + 0.5f) / static_cast<float>(kWeightBins) * wMax;
+        sum += cnt[b] * std::clamp(sc * rep, 1.f, maxSpp);
+    }
+    return sum;
+}
+
+// 두 값의 상대 오차가 1e-5 이하인지 본다 (기준이 작을 때는 절대 오차 1e-5)
+bool closeEnough(double a, double b)
+{
+    return std::abs(a - b) <= 1e-5 * std::max(1.0, std::abs(b));
+}
+
+// 무작위 중요도: 여러 s 에서 누적합 F(s) 가 직접 합과 같다
+CPU_TEST(SppAllocation_PrefixF_Random)
+{
+    uint32_t seed = 4242u;
+    std::vector<float> imp(3000);
+    for (auto& v : imp)
+        v = lcg(seed);
+    SppParams p;
+    const WeightPrefix pre = buildWeightPrefix(imp, p);
+    EXPECT(pre.C[kWeightBins] == imp.size());
+
+    const float sMax = static_cast<float>(p.maxSpp) / p.epsilon * 2.f;
+    for (int i = 0; i <= 200; i++)
+    {
+        const float s = sMax * static_cast<float>(i) / 200.f;
+        EXPECT(closeEnough(evalFPrefix(pre, s), directF(imp, p, s)));
+    }
+}
+
+// 한 bin 에 몰린 분포. s 를 bin 경계(s·rep = 1, s·rep = maxSpp)의 양옆 한 ulp 까지 검사한다.
+CPU_TEST(SppAllocation_PrefixF_SingleBinBoundaries)
+{
+    for (float v : {0.f, 0.5f, 1.f})
+    {
+        std::vector<float> imp(1000, v);
+        SppParams p;
+        const WeightPrefix pre = buildWeightPrefix(imp, p);
+
+        const float wMax = 1.f + p.epsilon;
+        const float w = p.epsilon + v;
+        const uint32_t b = weightBin(w, wMax);
+        const float rep = (static_cast<float>(b) + 0.5f) / static_cast<float>(kWeightBins) * wMax;
+        const float sLo = 1.f / rep;                                   // s·rep = 1
+        const float sHi = static_cast<float>(p.maxSpp) / rep;          // s·rep = maxSpp
+        for (float s0 : {sLo, sHi})
+        {
+            for (float s : {std::nextafter(s0, 0.f), s0, std::nextafter(s0, 1e30f)})
+                EXPECT(closeEnough(evalFPrefix(pre, s), directF(imp, p, s)));
+        }
+    }
+}
+
+// 예산 최소·최대 경계에서 쓰는 s 값 (solveMain 과 같다). 모든 bin 이 한쪽 경계 밖에 있다.
+CPU_TEST(SppAllocation_PrefixF_BudgetEdges)
+{
+    uint32_t seed = 99u;
+    std::vector<float> imp(500);
+    for (auto& v : imp)
+        v = lcg(seed);
+    SppParams p;
+    const WeightPrefix pre = buildWeightPrefix(imp, p);
+
+    const float sMin = 0.f;
+    const float sMax = static_cast<float>(p.maxSpp) / p.epsilon * 2.f;
+    EXPECT(closeEnough(evalFPrefix(pre, sMin), directF(imp, p, sMin)));
+    EXPECT(closeEnough(evalFPrefix(pre, sMax), directF(imp, p, sMax)));
+    EXPECT(closeEnough(evalFPrefix(pre, sMin), static_cast<double>(imp.size())));
+    EXPECT(closeEnough(evalFPrefix(pre, sMax), static_cast<double>(p.maxSpp) * imp.size()));
+}
 } // namespace Falcor

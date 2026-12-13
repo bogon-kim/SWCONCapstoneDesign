@@ -94,12 +94,23 @@ ImportancePass::ImportancePass(ref<Device> pDevice, const Properties& props)
         slot.pStaging = mpDevice->createBuffer(kEnemyStatCount * sizeof(uint32_t), ResourceBindFlags::None, MemoryType::ReadBack);
     mpReadbackFence = mpDevice->createFence();
 
+    for (const auto& [key, value] : props)
+    {
+        if (key == "halfResEnemyField") mHalfResEnemyField = value;
+        else logWarning("ImportancePass: Unknown property '{}'.", key);
+    }
+
     mConfigPath = getProjectDirectory() / kConfigFile;
     loadConfig();
 }
 
 // ---------------------------------------------------------------------------
-Properties ImportancePass::getProperties() const { return Properties(); }
+Properties ImportancePass::getProperties() const
+{
+    Properties props;
+    props["halfResEnemyField"] = mHalfResEnemyField;
+    return props;
+}
 
 // ---------------------------------------------------------------------------
 RenderPassReflection ImportancePass::reflect(const CompileData&)
@@ -666,6 +677,7 @@ static void regImportancePass(pybind11::module& m)
     pybind11::class_<ImportancePass, RenderPass, ref<ImportancePass>> pass(m, "ImportancePass");
     pass.def_property_readonly("cpuProfileBuild", [](const ImportancePass&) { return ImportancePass::isCpuProfileBuild(); });
     pass.def_property("cpuProfilePath", &ImportancePass::getCpuProfilePath, &ImportancePass::setCpuProfilePath);
+    pass.def_property_readonly("activeTask", [](const ImportancePass& p) { return std::string(toString(p.getActiveTask())); });
 }
 
 extern "C" FALCOR_API_EXPORT void registerPlugin(Falcor::PluginRegistry& registry)

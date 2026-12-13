@@ -107,6 +107,9 @@ public:
     void setCpuProfilePath(const std::string& path);
     const std::string& getCpuProfilePath() const { return mCpuProfilePath; }
 
+    // 현재 task (읽기 전용). Python 에서 측정 구간의 task 를 기록할 때 쓴다 (R-1.6).
+    UserTask getActiveTask() const { return mClassifier.getTask(); }
+
 private:
     // 적 마스크 통계 readback 슬롯. GPU 가 같은 슬롯을 쓰는 중에는 map() 하지 않는다 (R-4.7).
     struct ReadbackSlot
@@ -194,6 +197,9 @@ private:
     float mCenterWeightMin   = 0.50f;
     float mPathHalfWidthUV   = 0.15f;  // Traverse 경로 반너비 (높이 단위)
     float mCorridorHalfWidthUV = 0.04f; // Flick 회랑 반너비 (높이 단위)
+
+    // 패스 속성 (R-1.1). v2 에서 쓴다. 지금은 값만 보관하고 동작은 바꾸지 않는다.
+    bool mHalfResEnemyField = false;
 
     static constexpr uint32_t kHistBins = 8;
     float mHistogram[kHistBins] = {};

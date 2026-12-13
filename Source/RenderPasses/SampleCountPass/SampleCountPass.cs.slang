@@ -241,3 +241,145 @@ void finalMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     gSampleCountVis[p] = float4(heatCol, 1.f);
 #endif
 }
+
+// =============================================================================
+// [v1] fastAllocation 경로. 켜져 있을 때만 쓴다 (SampleCountPass.cpp 참조).
+//   solveFastMain : 히스토그램을 한 번 읽어 누적합으로 s 를 찾는다 (R-2.1)
+//   histGroupMain : 32x32 그룹 안에서 먼저 모은 뒤 0 이 아닌 bin 만 전역에 더한다 (R-2.4)
+//   baseGroupMain : Σbase 와 소수 히스토그램을 그룹 안에서 먼저 모은다 (R-2.5)
+// 그룹 안의 모든 스레드는 배리어 전에 return 하지 않는다 (R-2.6).
+// =============================================================================
+
+groupshared uint  sCum[W_BINS + 1];    // sCum[i]  = Σ_{b<i} count_b
+groupshared float sWcum[W_BINS + 1];   // sWcum[i] = Σ_{b<i} count_b · rep_b
+
+float binRep(uint b)
+{
+    return (float(b) + 0.5f) / float(W_BINS) * wMax;
+}
+
+// s · rep_b ≥ thr 인 첫 bin 을 [lo, W_BINS] 에서 찾는다 (rep_b 가 단조 증가이므로 이분 탐색)
+uint firstBinAtLeast(float s, float thr, uint lo)
+{
+    uint a = lo;
+    uint e = uint(W_BINS);
+    while (a < e)
+    {
+        uint m = (a + e) >> 1;
+        if (s * binRep(m) >= thr) e = m;
+        else                      a = m + 1u;
+    }
+    return a;
+}
+
+// F(s) = C[0,bLo)·1 + s·W[bLo,bHi) + C[bHi,W_BINS)·maxSpp
+float evalFFast(float s)
+{
+    uint bLo = firstBinAtLeast(s, 1.f, 0u);
+    uint bHi = firstBinAtLeast(s, float(maxSpp), bLo);
+    return float(sCum[bLo]) + s * (sWcum[bHi] - sWcum[bLo]) + float(sCum[W_BINS] - sCum[bHi]) * float(maxSpp);
+}
+
+[numthreads(1, 1, 1)]
+void solveFastMain()
+{
+    // 히스토그램을 한 번만 읽어 누적합을 만든다
+    sCum[0]  = 0u;
+    sWcum[0] = 0.f;
+    uint  acc  = 0u;
+    float accW = 0.f;
+    for (uint b = 0u; b < uint(W_BINS); b++)
+    {
+        uint c = gHist[b];
+        acc  += c;
+        accW += float(c) * binRep(b);
+        sCum[b + 1u]  = acc;
+        sWcum[b + 1u] = accW;
+    }
+
+    uint n = frameDim.x * frameDim.y;
+    float s;
+    if (budget <= n)
+    {
+        s = 0.f;
+    }
+    else if (budget >= n * maxSpp)
+    {
+        s = float(maxSpp) / epsilon * 2.f;
+    }
+    else
+    {
+        float lo = 0.f;
+        float hi = float(maxSpp) / epsilon;
+        for (uint it = 0u; it < uint(BISECT_ITERS); it++)
+        {
+            float mid = 0.5f * (lo + hi);
+            if (evalFFast(mid) < float(budget)) lo = mid;
+            else                                hi = mid;
+        }
+        s = hi;
+    }
+    gScale[0] = s;
+}
+
+// 그룹 히스토그램 (weight bin). 16x16 스레드 = 256 개가 1024 bin 을 나눠 지운다.
+groupshared uint gsHist[W_BINS];
+
+[numthreads(16, 16, 1)]
+void histGroupMain(uint3 gtid : SV_GroupThreadID, uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint li = gtid.y * 16u + gtid.x;   // 0..255
+    for (uint b = li; b < uint(W_BINS); b += 256u)
+        gsHist[b] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint2 p = dispatchThreadId.xy;
+    if (all(p < frameDim))
+        InterlockedAdd(gsHist[weightBin(weightOf(p))], 1u);
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint b = li; b < uint(W_BINS); b += 256u)
+    {
+        uint c = gsHist[b];
+        if (c != 0u) InterlockedAdd(gHist[b], c);
+    }
+}
+
+// 그룹 base 집계: Σbase 와 두 소수 히스토그램
+groupshared uint gsSumBase;
+groupshared uint gsAdd[F_BINS];
+groupshared uint gsSub[F_BINS];
+
+[numthreads(16, 16, 1)]
+void baseGroupMain(uint3 gtid : SV_GroupThreadID, uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint li = gtid.y * 16u + gtid.x;
+    if (li == 0u) gsSumBase = 0u;
+    for (uint f = li; f < uint(F_BINS); f += 256u)
+    {
+        gsAdd[f] = 0u;
+        gsSub[f] = 0u;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint2 p = dispatchThreadId.xy;
+    if (all(p < frameDim))
+    {
+        float x = clamp(gScale[0] * weightOf(p), 1.f, float(maxSpp));
+        uint base = uint(floor(x));
+        gOutput[p] = base;
+        InterlockedAdd(gsSumBase, base);
+
+        uint fb = fracBin(x - float(base));
+        if (base < maxSpp) InterlockedAdd(gsAdd[fb], 1u);
+        if (base > 1u)     InterlockedAdd(gsSub[fb], 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (li == 0u && gsSumBase != 0u) InterlockedAdd(gHist[HIST_SUMBASE], gsSumBase);
+    for (uint f = li; f < uint(F_BINS); f += 256u)
+    {
+        if (gsAdd[f] != 0u) InterlockedAdd(gHist[HIST_ADD + f], gsAdd[f]);
+        if (gsSub[f] != 0u) InterlockedAdd(gHist[HIST_SUB + f], gsSub[f]);
+    }
+}

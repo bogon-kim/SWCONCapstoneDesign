@@ -29,3 +29,18 @@ struct SppParams
 
 // 픽셀 중요도 I_p (0..1) -> 픽셀별 spp
 std::vector<uint32_t> allocateSpp(const std::vector<float>& importance, const SppParams& params);
+
+// ---- 누적합 기반 F(s) (v1, R-2.1). allocateSpp() 는 바꾸지 않는다. ----
+// 가중치 히스토그램 한 번으로 개수 누적합 C 와 가중치 누적합 W 를 만든다.
+struct WeightPrefix
+{
+    std::vector<uint32_t> C;  // C[i] = Σ_{b<i} count_b          (크기 kWeightBins + 1)
+    std::vector<float>    W;  // W[i] = Σ_{b<i} count_b · rep_b  (크기 kWeightBins + 1)
+    float    wMax = 1.f;      // 1 + ε
+    uint32_t maxSpp = 16;     // 픽셀당 최대 spp
+};
+
+WeightPrefix buildWeightPrefix(const std::vector<float>& importance, const SppParams& params);
+
+// F(s) = Σ_b count_b · clamp(s · rep_b, 1, maxSpp) 를 누적합으로 구한다 (bin 경계 2개를 이분 탐색).
+double evalFPrefix(const WeightPrefix& pre, float s);
