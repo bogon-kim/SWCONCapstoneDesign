@@ -18,7 +18,10 @@ std::vector<uint32_t> jfaSteps(float sigmaPx);
 
 // JFA 로 마스크(0 아님 = 적)에서 가장 가까운 적까지 거리(px)를 구한다. 적이 없으면 무한대.
 // steps 는 jfaSteps() 가 준 값이다. mask 크기는 w * h 이다.
-std::vector<float> jfaDistance(const std::vector<uint8_t>& mask, uint32_t w, uint32_t h, const std::vector<uint32_t>& steps);
+// scale 1 이면 전체 해상도 JFA. scale 2 이면 1/2 격자 JFA (2_spec R-3): 격자는 올림 크기이고,
+// 격자 셀의 적은 2×2 블록 안의 적 픽셀 하나이며, seed 와 거리는 원래 해상도 좌표로 잰다.
+// steps 는 격자 단위이므로 jfaSteps(σ / scale) 를 준다.
+std::vector<float> jfaDistance(const std::vector<uint8_t>& mask, uint32_t w, uint32_t h, const std::vector<uint32_t>& steps, uint32_t scale = 1);
 
 struct AlphaRampParams
 {

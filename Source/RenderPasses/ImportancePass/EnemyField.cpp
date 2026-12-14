@@ -52,67 +52,69 @@ std::vector<uint32_t> jfaSteps(float sigmaPx)
     return steps;
 }
 
-std::vector<float> jfaDistance(const std::vector<uint8_t>& mask, uint32_t w, uint32_t h, const std::vector<uint32_t>& steps)
+std::vector<float> jfaDistance(const std::vector<uint8_t>& mask, uint32_t w, uint32_t h, const std::vector<uint32_t>& steps, uint32_t scale)
 {
-    const size_t count = static_cast<size_t>(w) * h;
-    std::vector<Seed> a(count), b(count);
-    for (uint32_t y = 0; y < h; y++)
-    {
-        for (uint32_t x = 0; x < w; x++)
-        {
-            const size_t i = static_cast<size_t>(y) * w + x;
-            if (mask[i])
-            {
-                a[i].x = static_cast<int32_t>(x);
-                a[i].y = static_cast<int32_t>(y);
-            }
-        }
-    }
+    // scale 이 2 이면 1/2 격자 (R-3.1). 격자 크기는 올림이다. seed 는 원래 해상도 좌표로 저장한다 (R-3.3).
+    const uint32_t s  = std::max(scale, 1u);
+    const uint32_t gw = (w + s - 1) / s;
+    const uint32_t gh = (h + s - 1) / s;
+    std::vector<Seed> a(static_cast<size_t>(gw) * gh), b(a.size());
 
-    for (const uint32_t s : steps)
-    {
-        const int32_t step = static_cast<int32_t>(s);
-        for (uint32_t y = 0; y < h; y++)
+    // init (R-3.2): s×s 블록에 적 픽셀이 하나라도 있으면 그중 하나를 seed 로 쓴다 (작은 적이 사라지지 않게)
+    for (uint32_t gy = 0; gy < gh; gy++)
+        for (uint32_t gx = 0; gx < gw; gx++)
         {
-            for (uint32_t x = 0; x < w; x++)
+            Seed& seed = a[static_cast<size_t>(gy) * gw + gx];
+            for (uint32_t y = gy * s; y < std::min(h, gy * s + s) && !seed.valid(); y++)
+                for (uint32_t x = gx * s; x < std::min(w, gx * s + s) && !seed.valid(); x++)
+                    if (mask[static_cast<size_t>(y) * w + x])
+                    {
+                        seed.x = static_cast<int32_t>(x);
+                        seed.y = static_cast<int32_t>(y);
+                    }
+        }
+
+    // step: 격자 위 9 이웃 중 가장 가까운 seed. 거리는 셀의 원래 해상도 좌표(왼쪽 위 픽셀)로 잰다 (R-3.3)
+    for (const uint32_t st : steps)
+    {
+        const int32_t step = static_cast<int32_t>(st);
+        for (uint32_t gy = 0; gy < gh; gy++)
+            for (uint32_t gx = 0; gx < gw; gx++)
             {
-                const size_t i = static_cast<size_t>(y) * w + x;
+                const size_t i = static_cast<size_t>(gy) * gw + gx;
+                const int32_t ax = static_cast<int32_t>(gx * s), ay = static_cast<int32_t>(gy * s);
                 Seed best = a[i];
-                int64_t bestD = dist2(static_cast<int32_t>(x), static_cast<int32_t>(y), best);
+                int64_t bestD = dist2(ax, ay, best);
                 for (int32_t dy = -1; dy <= 1; dy++)
-                {
                     for (int32_t dx = -1; dx <= 1; dx++)
                     {
-                        const int32_t qx = static_cast<int32_t>(x) + dx * step;
-                        const int32_t qy = static_cast<int32_t>(y) + dy * step;
-                        if (qx < 0 || qy < 0 || qx >= static_cast<int32_t>(w) || qy >= static_cast<int32_t>(h))
+                        const int32_t qx = static_cast<int32_t>(gx) + dx * step;
+                        const int32_t qy = static_cast<int32_t>(gy) + dy * step;
+                        if (qx < 0 || qy < 0 || qx >= static_cast<int32_t>(gw) || qy >= static_cast<int32_t>(gh))
                             continue;
-                        const Seed& cand = a[static_cast<size_t>(qy) * w + qx];
-                        const int64_t d = dist2(static_cast<int32_t>(x), static_cast<int32_t>(y), cand);
+                        const Seed& cand = a[static_cast<size_t>(qy) * gw + qx];
+                        const int64_t d = dist2(ax, ay, cand);
                         if (d < bestD)
                         {
                             bestD = d;
                             best = cand;
                         }
                     }
-                }
                 b[i] = best;
             }
-        }
         std::swap(a, b);
     }
 
-    std::vector<float> distance(count, std::numeric_limits<float>::infinity());
+    // final (R-3.4): 원래 해상도 픽셀마다 자기 격자 셀의 seed 까지 거리를 픽셀 단위로 잰다
+    std::vector<float> distance(static_cast<size_t>(w) * h, std::numeric_limits<float>::infinity());
     for (uint32_t y = 0; y < h; y++)
-    {
         for (uint32_t x = 0; x < w; x++)
         {
-            const size_t i = static_cast<size_t>(y) * w + x;
-            const int64_t d = dist2(static_cast<int32_t>(x), static_cast<int32_t>(y), a[i]);
+            const Seed& seed = a[static_cast<size_t>(y / s) * gw + x / s];
+            const int64_t d = dist2(static_cast<int32_t>(x), static_cast<int32_t>(y), seed);
             if (d != std::numeric_limits<int64_t>::max())
-                distance[i] = std::sqrt(static_cast<float>(d));
+                distance[static_cast<size_t>(y) * w + x] = std::sqrt(static_cast<float>(d));
         }
-    }
     return distance;
 }
 

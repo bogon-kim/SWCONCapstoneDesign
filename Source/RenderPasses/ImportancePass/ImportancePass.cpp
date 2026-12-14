@@ -242,16 +242,20 @@ void ImportancePass::loadConfig()
 
 // ---------------------------------------------------------------------------
 // 적 영역 맵용 텍스처를 해상도에 맞춘다 (R-5.2). 해상도가 바뀔 때만 새로 만든다.
-void ImportancePass::ensureFieldTextures(uint32_t width, uint32_t height)
+void ImportancePass::ensureFieldTextures(uint32_t width, uint32_t height, uint32_t scale)
 {
-    if (mpSeedA && mFieldW == width && mFieldH == height)
+    if (mpSeedA && mFieldW == width && mFieldH == height && mFieldScale == scale)
         return;
     mFieldW = width;
     mFieldH = height;
+    mFieldScale = scale;
+    // seed 격자는 올림 크기 (R-3.1). 1/2 격자면 가로·세로가 절반이다.
+    const uint32_t seedW = (width + scale - 1) / scale;
+    const uint32_t seedH = (height + scale - 1) / scale;
     const ResourceBindFlags bind = ResourceBindFlags::UnorderedAccess | ResourceBindFlags::ShaderResource;
     mpTagMap   = mpDevice->createTexture2D(width, height, ResourceFormat::R8Uint, 1, 1, nullptr, bind);
-    mpSeedA    = mpDevice->createTexture2D(width, height, ResourceFormat::RG32Uint, 1, 1, nullptr, bind);
-    mpSeedB    = mpDevice->createTexture2D(width, height, ResourceFormat::RG32Uint, 1, 1, nullptr, bind);
+    mpSeedA    = mpDevice->createTexture2D(seedW, seedH, ResourceFormat::RG32Uint, 1, 1, nullptr, bind);
+    mpSeedB    = mpDevice->createTexture2D(seedW, seedH, ResourceFormat::RG32Uint, 1, 1, nullptr, bind);
     mpEnemyRoi = mpDevice->createTexture2D(width, height, ResourceFormat::R32Float, 1, 1, nullptr, bind);
 }
 
@@ -489,7 +493,9 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     IMP_CPU_MARK(kMarkCbFill);
 
     // ---- 1) 태그 맵 (R-2.3). 메인 패스와 적 영역 맵이 이 결과를 읽는다 ----
-    ensureFieldTextures(w, h);
+    // v2 (halfResEnemyField): seed 격자와 JFA step 을 1/2 해상도로 돌린다 (2_spec R-3)
+    const uint32_t seedScale = mHalfResEnemyField ? 2u : 1u;
+    ensureFieldTextures(w, h, seedScale);
     {
         FALCOR_PROFILE(pRenderContext, "ImportancePass.Tag");
         auto tagVar = mpTagPass->getRootVar();
@@ -515,6 +521,11 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     fieldCB.frameDim[0] = w;
     fieldCB.frameDim[1] = h;
     fieldCB.sigmaPx     = sigma;
+    fieldCB.seedScale   = seedScale;
+    const uint32_t seedW = (w + seedScale - 1) / seedScale;
+    const uint32_t seedH = (h + seedScale - 1) / seedScale;
+    fieldCB.seedDim[0]  = seedW;
+    fieldCB.seedDim[1]  = seedH;
     {
         FALCOR_PROFILE(pRenderContext, "ImportancePass.JFA_init");
         auto initVar = mpFieldInitPass->getRootVar();
@@ -523,10 +534,11 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
         initVar["gSeedIn"]  = ref<Texture>();
         initVar["gSeedOut"] = mpSeedA;
         initVar["gEnemyRoi"] = ref<Texture>();
-        mpFieldInitPass->execute(pRenderContext, w, h);
+        mpFieldInitPass->execute(pRenderContext, seedW, seedH);
     }
     ref<Texture> pSeedIn = mpSeedA, pSeedOut = mpSeedB;
-    for (const uint32_t step : jfaSteps(sigma))
+    // step 간격은 격자 단위: 1/2 격자면 σ/2 기준 (R-3.5). 1080p 에서 7단계가 6단계(32~1)로 줄어든다.
+    for (const uint32_t step : jfaSteps(sigma / static_cast<float>(seedScale)))
     {
         FALCOR_PROFILE(pRenderContext, fmt::format("ImportancePass.JFA_step_{}", step));
         ref<ComputePass> pStep = getJfaStepPass(step);
@@ -536,7 +548,7 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
         stepVar["gSeedIn"]   = pSeedIn;
         stepVar["gSeedOut"]  = pSeedOut;
         stepVar["gEnemyRoi"] = ref<Texture>();
-        pStep->execute(pRenderContext, w, h);
+        pStep->execute(pRenderContext, seedW, seedH);
         std::swap(pSeedIn, pSeedOut);
     }
     {

@@ -82,8 +82,10 @@ public:
     {
         uint32_t frameDim[2];  //  0
         float    sigmaPx;      //  8
-        uint32_t _pad;         // 12
-    };  // total = 16 bytes
+        uint32_t seedScale;    // 12
+        uint32_t seedDim[2];   // 16
+        uint32_t _pad[2];      // 24
+    };  // total = 32 bytes
 
     // 적 마스크 통계 개수: [0] 픽셀 수, [1][2] 좌표 합, [3] 조준점 적중, [4..7] 바운딩 박스
     static constexpr uint32_t kEnemyStatCount = 8;
@@ -125,7 +127,7 @@ private:
 
     void loadConfig();
     void rebuildInstanceTags();
-    void ensureFieldTextures(uint32_t width, uint32_t height);
+    void ensureFieldTextures(uint32_t width, uint32_t height, uint32_t scale);
     ref<ComputePass> getJfaStepPass(uint32_t step);
     FrameInput gatherFrameInput(double time, float dt);
     bool pollEnemyReadback(EnemySample& sample);
@@ -177,6 +179,7 @@ private:
     ref<Texture> mpSeedA, mpSeedB;     // RG32Uint, JFA ping-pong
     ref<Texture> mpEnemyRoi;           // R32Float, I_enemy
     uint32_t     mFieldW = 0, mFieldH = 0;
+    uint32_t     mFieldScale = 0;      // seed 격자 배율 (1 또는 2)
     float        mEnemyAlpha = 0.f;    // 램프 상태 (R-5.4)
     float        mEnemySigmaRatio = 0.01f;   // σ / 화면 높이 (R-5.2)
     AlphaRampParams mAlphaParams;             // alphaMax, rampSec (R-5.3, R-5.4)
@@ -199,7 +202,7 @@ private:
     float mCorridorHalfWidthUV = 0.04f; // Flick 회랑 반너비 (높이 단위)
 
     // 패스 속성 (R-1.1). v2 에서 쓴다. 지금은 값만 보관하고 동작은 바꾸지 않는다.
-    bool mHalfResEnemyField = false;
+    bool mHalfResEnemyField = true;   // T-09: 사용자 결정으로 기본값 true (S-6.1·S-7.2 실패 상태). v0·v1 은 스크립트가 false 를 명시한다
 
     static constexpr uint32_t kHistBins = 8;
     float mHistogram[kHistBins] = {};

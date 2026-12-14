@@ -1,10 +1,12 @@
 /***************************************************************************
  # EnemyField.cs.slang  (spec_TSK.md R-5.2)
  # 적 영역 맵 I_enemy. Jump Flooding 으로 가장 가까운 적 픽셀까지 거리 d 를 구하고 감쇠를 준다.
- #   jfaInitMain : 적 픽셀(tag == 1)은 자기 자신이 seed, 나머지는 seed 없음
- #   jfaStepMain : JFA_STEP 간격의 9 이웃 중 가장 가까운 seed 를 고른다 (단계마다 한 번, define 으로 간격 지정)
- #   jfaFinalMain: 마스크 안 1, 밖 0.5 · exp(−(d/σ)²)
- # 알고리즘은 EnemyField.cpp 의 jfaDistance() 와 같다.
+ #   seedScale 1 : 전체 해상도 격자 (v0, v1)
+ #   seedScale 2 : 1/2 격자 (v2, 2_spec R-3). seed 격자 셀 = 2×2 블록
+ #   jfaInitMain : 셀 블록에 적 픽셀이 있으면 그중 하나의 원래 해상도 좌표를 seed 로 쓴다
+ #   jfaStepMain : JFA_STEP 간격(격자 단위)의 9 이웃 중 가장 가까운 seed 를 고른다. 거리는 셀의 원래 해상도 좌표로 잰다
+ #   jfaFinalMain: 원래 해상도에서 실행. 마스크 안 1, 밖 0.5 · exp(−(d/σ)²). d 는 자기 셀의 seed 까지 픽셀 단위 거리
+ # 알고리즘은 EnemyField.cpp 의 jfaDistance(mask, w, h, steps, scale) 와 같다.
  ***************************************************************************/
 #ifndef JFA_STEP
 #define JFA_STEP 1
@@ -12,52 +14,66 @@
 
 cbuffer FieldCB
 {
-    uint2 frameDim;
-    float sigmaPx;     // σ = sigmaRatio · 화면 높이 (px)
-    uint  _pad;
+    uint2 frameDim;    // 원래 해상도 (px)
+    float sigmaPx;     // σ = sigmaRatio · 화면 높이 (px), 원래 해상도 기준
+    uint  seedScale;   // 격자 배율: 1 = 전체 해상도, 2 = 1/2 격자 (R-3)
+    uint2 seedDim;     // seed 격자 크기 = ceil(frameDim / seedScale)
+    uint2 _pad;
 };
 
-Texture2D<uint>    gTagIn;      // 태그 맵 (TagPass 출력)
-Texture2D<uint2>   gSeedIn;     // step, final: 이전 단계의 seed
+Texture2D<uint>    gTagIn;      // 태그 맵 (TagPass 출력), 원래 해상도
+Texture2D<uint2>   gSeedIn;     // step, final: 이전 단계의 seed (원래 해상도 좌표)
 RWTexture2D<uint2> gSeedOut;    // init, step: 이번 단계의 seed
-RWTexture2D<float> gEnemyRoi;   // final: I_enemy
+RWTexture2D<float> gEnemyRoi;   // final: I_enemy (원래 해상도)
 
 static const uint2 kNoSeed = uint2(0xFFFFFFFFu, 0xFFFFFFFFu);
 
-// seed 까지 거리 제곱 (seed 가 없으면 아주 큰 값)
-int seedDist2(int2 p, uint2 s)
+// anchor(원래 해상도 좌표)에서 seed 까지 거리 제곱 (seed 가 없으면 아주 큰 값)
+int seedDist2(int2 anchor, uint2 s)
 {
     if (s.x == 0xFFFFFFFFu) return 0x7fffffff;
-    int2 d = p - int2(s);
+    int2 d = anchor - int2(s);
     return d.x * d.x + d.y * d.y;
 }
 
 [numthreads(16, 16, 1)]
 void jfaInitMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    uint2 p = dispatchThreadId.xy;
-    if (any(p >= frameDim)) return;
-    gSeedOut[p] = (gTagIn[p] == 1u) ? p : kNoSeed;
+    uint2 c = dispatchThreadId.xy;             // 격자 셀
+    if (any(c >= seedDim)) return;
+    uint2 seed = kNoSeed;
+    for (uint dy = 0; dy < seedScale; dy++)
+    {
+        for (uint dx = 0; dx < seedScale; dx++)
+        {
+            uint2 p = c * seedScale + uint2(dx, dy);
+            if (any(p >= frameDim)) continue;
+            if (seed.x == 0xFFFFFFFFu && gTagIn[p] == 1u)
+                seed = p;
+        }
+    }
+    gSeedOut[c] = seed;
 }
 
 [numthreads(16, 16, 1)]
 void jfaStepMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    uint2 p = dispatchThreadId.xy;
-    if (any(p >= frameDim)) return;
+    uint2 c = dispatchThreadId.xy;
+    if (any(c >= seedDim)) return;
 
-    int2 pi = int2(p);
-    int2 dim = int2(frameDim);
-    uint2 best = gSeedIn[p];
-    int bestD = seedDist2(pi, best);
+    int2 pi = int2(c);
+    int2 anchor = pi * int(seedScale);         // 셀의 원래 해상도 좌표
+    int2 gdim = int2(seedDim);
+    uint2 best = gSeedIn[c];
+    int bestD = seedDist2(anchor, best);
     for (int dy = -1; dy <= 1; dy++)
     {
         for (int dx = -1; dx <= 1; dx++)
         {
             int2 q = pi + int2(dx, dy) * JFA_STEP;
-            if (q.x < 0 || q.y < 0 || q.x >= dim.x || q.y >= dim.y) continue;
+            if (q.x < 0 || q.y < 0 || q.x >= gdim.x || q.y >= gdim.y) continue;
             uint2 cand = gSeedIn[uint2(q)];
-            int d = seedDist2(pi, cand);
+            int d = seedDist2(anchor, cand);
             if (d < bestD)
             {
                 bestD = d;
@@ -65,7 +81,7 @@ void jfaStepMain(uint3 dispatchThreadId : SV_DispatchThreadID)
             }
         }
     }
-    gSeedOut[p] = best;
+    gSeedOut[c] = best;
 }
 
 [numthreads(16, 16, 1)]
@@ -76,10 +92,10 @@ void jfaFinalMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (gTagIn[p] == 1u)
     {
-        gEnemyRoi[p] = 1.f;               // 마스크 안
+        gEnemyRoi[p] = 1.f;               // 마스크 안 (원본 태그 맵으로 판정, R-3.4)
         return;
     }
-    uint2 s = gSeedIn[p];
+    uint2 s = gSeedIn[p / seedScale];     // 자기 격자 셀의 seed
     if (s.x == 0xFFFFFFFFu)
     {
         gEnemyRoi[p] = 0.f;               // 적이 없다

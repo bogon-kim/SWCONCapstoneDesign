@@ -81,10 +81,11 @@ try:
         m.clock.frame = 0       # 프레임 카운터 리셋
     
         # CAPTURE_TOTAL_FRAMES 도달 시 자동 종료
-        m.clock.exitFrame = CAPTURE_TOTAL_FRAMES
+        # m.clock.exitFrame = CAPTURE_END
 
         # 캡처할 프레임 번호 목록을 미리 등록
-        frames_to_capture = list(range(0, CAPTURE_TOTAL_FRAMES, CAPTURE_EVERY_N_FRAMES))
+        CAPTURE_START, CAPTURE_END = config.CAPTURE_WINDOWS.get(CAMERA_ANIMATION, (0, CAPTURE_TOTAL_FRAMES))
+        frames_to_capture = list(range(CAPTURE_START, CAPTURE_END, CAPTURE_EVERY_N_FRAMES))
         m.frameCapture.addFrames(PathTracerBaseline, frames_to_capture)
 
 except NameError:

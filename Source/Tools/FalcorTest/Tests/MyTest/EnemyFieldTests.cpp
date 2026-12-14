@@ -98,6 +98,69 @@ CPU_TEST(EnemyField_JfaMatchesBruteForceNearEnemy)
     EXPECT(worst <= 1.f);
 }
 
+// R-3.7 / S-4.1: 1/2 격자 JFA 는 3σ 안에서 전수 탐색과 3 px 이내여야 한다. 홀수 크기, 적이 가장자리에 있는 경우 포함.
+CPU_TEST(EnemyField_HalfResJfaMatchesBruteForce_OddSize)
+{
+    const uint32_t w = 75, h = 41;
+    const float sigma = 4.f;
+    const std::vector<uint8_t> mask = diskMask(w, h, 37.f, 17.f, 5.f);
+    const std::vector<float> jfa = jfaDistance(mask, w, h, jfaSteps(sigma / 2.f), 2);
+
+    float worst = 0.f;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++)
+        {
+            const float exact = bruteDistance(mask, w, h, x, y);
+            if (exact > 3.f * sigma)
+                continue;
+            worst = std::max(worst, std::fabs(jfa[static_cast<size_t>(y) * w + x] - exact));
+        }
+    EXPECT(worst <= 3.f);
+}
+
+// S-4.2: 1픽셀 적은 2×2 블록의 네 위치 어디에 있어도 seed 로 남는다 (자기 픽셀까지 거리 0)
+CPU_TEST(EnemyField_HalfResSinglePixelEnemySurvivesEveryBlockPosition)
+{
+    const uint32_t w = 32, h = 24;
+    for (uint32_t oy = 0; oy < 2; oy++)
+        for (uint32_t ox = 0; ox < 2; ox++)
+        {
+            std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+            const uint32_t ex = 10 + ox, ey = 8 + oy; // 블록 (5, 4) 의 네 위치
+            mask[static_cast<size_t>(ey) * w + ex] = 1;
+            const std::vector<float> d = jfaDistance(mask, w, h, jfaSteps(2.f), 2);
+            EXPECT(d[static_cast<size_t>(ey) * w + ex] == 0.f);
+        }
+}
+
+// 홀수 크기의 오른쪽 아래 모서리 적: seed 로 남고, 가까운 픽셀의 거리가 맞다
+CPU_TEST(EnemyField_HalfResEnemyAtOddCorner)
+{
+    const uint32_t w = 33, h = 17;
+    const float sigma = 2.f;
+    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+    mask[static_cast<size_t>(h - 1) * w + (w - 1)] = 1;
+    const std::vector<float> d = jfaDistance(mask, w, h, jfaSteps(sigma / 2.f), 2);
+    EXPECT(d[static_cast<size_t>(h - 1) * w + (w - 1)] == 0.f);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++)
+        {
+            const float exact = bruteDistance(mask, w, h, x, y);
+            if (exact > 3.f * sigma)
+                continue;
+            EXPECT(std::fabs(d[static_cast<size_t>(y) * w + x] - exact) <= 3.f);
+        }
+}
+
+// 적이 없으면 1/2 격자에서도 무한대
+CPU_TEST(EnemyField_HalfResNoEnemyIsInfinite_OddSize)
+{
+    const std::vector<uint8_t> empty(33 * 17, 0);
+    const std::vector<float> d = jfaDistance(empty, 33, 17, jfaSteps(2.f), 2);
+    for (float v : d)
+        EXPECT(std::isinf(v));
+}
+
 // R-5.4: 벽시계 기준. 60 fps 12프레임과 30 fps 6프레임은 같은 0.2초이므로 같은 α 가 나온다.
 CPU_TEST(EnemyField_AlphaRampIsWallClock)
 {

@@ -8,10 +8,20 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
 from Experiments import config
-_cfg = config.PRESETS[config.CURRENT_PRESET]["proposed"]
+_cfg = config.PRESETS[config.CURRENT_PRESET]["modified"]
 ENABLE_AUTO_CAPTURE = _cfg["ENABLE_AUTO_CAPTURE"]
 ENABLE_FRAMETIME_MEASUREMENT = _cfg["ENABLE_FRAMETIME_MEASUREMENT"]
 CAMERA_ANIMATION = _cfg["CAMERA_ANIMATION"]
+
+# 버전별 패스 속성 (R-1.1, R-1.4). config.VERSION 으로 고른다. v3 는 아직 없다.
+VERSION_FLAGS = {
+    "v0": {"fastAllocation": False, "halfResEnemyField": False},
+    "v1": {"fastAllocation": True,  "halfResEnemyField": False},
+    "v2": {"fastAllocation": True,  "halfResEnemyField": True},
+}
+if config.VERSION not in VERSION_FLAGS:
+    raise ValueError(f"config.VERSION = {config.VERSION!r} is not one of {list(VERSION_FLAGS)}")
+_flags = VERSION_FLAGS[config.VERSION]
 
 def render_graph_AdaptivePathTracer():
     g = RenderGraph("AdaptivePathTracer")
@@ -20,10 +30,10 @@ def render_graph_AdaptivePathTracer():
     GBufferRT = createPass("GBufferRT")
     g.addPass(GBufferRT, "GBufferRT")
 
-    ImportancePass = createPass("ImportancePass")
+    ImportancePass = createPass("ImportancePass", {'halfResEnemyField': _flags["halfResEnemyField"]})
     g.addPass(ImportancePass, "ImportancePass")
 
-    SampleCountPass = createPass("SampleCountPass", {'sTarget': 4})  # 예산 B = 4 · 픽셀 수 (A=Baseline의 4spp와 일치)
+    SampleCountPass = createPass("SampleCountPass", {'sTarget': 4, 'fastAllocation': _flags["fastAllocation"]})  # 예산 B = 4 · 픽셀 수 (A=Baseline의 4spp와 일치)
     g.addPass(SampleCountPass, "SampleCountPass")
 
     PathTracer = createPass("PathTracer", {'samplesPerPixel': 1})
@@ -89,6 +99,7 @@ def render_graph_AdaptivePathTracer():
     g.markOutput("ImportancePass.importance")
     # Importance Map 시각화 출력 등록
     g.markOutput("ImportancePass.importanceVis")
+    g.markOutput("ImportancePass.tagMap")   # track/traverse ROI 용 태그맵 (compute_roi_psnr.py)
     # Sample Count Map 시각화 출력 등록
     g.markOutput("SampleCountPass.sampleCountVis")
 
@@ -111,20 +122,22 @@ OUTPUT_BASE = "C:/Users/bg001/Desktop/SWCONCapstoneDesign/Experiments"
 
 try:
     if ENABLE_AUTO_CAPTURE:
-        output_dir = OUTPUT_BASE + "/PSNR/proposed_" + CAMERA_ANIMATION
+        # 버전별 폴더 (2_spec R-4.2): PSNR/modified_v1_hold 처럼 버전과 task 를 함께 쓴다
+        output_dir = OUTPUT_BASE + "/PSNR/modified_" + config.VERSION + "_" + CAMERA_ANIMATION
         os.makedirs(output_dir, exist_ok=True)   # 캡처 폴더가 없으면 생성
         m.frameCapture.outputDir    = output_dir
-        m.frameCapture.baseFilename = "proposed"
+        m.frameCapture.baseFilename = "modified"
         
         m.clock.framerate = FIXED_FRAMERATE
         m.clock.time = 0        # 시각 리셋
         m.clock.frame = 0       # 프레임 카운터 리셋
     
-        # CAPTURE_TOTAL_FRAMES 도달 시 자동 종료
-        # m.clock.exitFrame = CAPTURE_TOTAL_FRAMES
 
         # 캡처할 프레임 번호 목록을 미리 등록
-        frames_to_capture = list(range(0, CAPTURE_TOTAL_FRAMES, CAPTURE_EVERY_N_FRAMES))
+        CAPTURE_START, CAPTURE_END = config.CAPTURE_WINDOWS.get(CAMERA_ANIMATION, (0, CAPTURE_TOTAL_FRAMES))
+        frames_to_capture = list(range(CAPTURE_START, CAPTURE_END, CAPTURE_EVERY_N_FRAMES))
+        # CAPTURE_END 도달 시 자동 종료
+        # m.clock.exitFrame = CAPTURE_END
         m.frameCapture.addFrames(AdaptiveGraph, frames_to_capture)
 
 except NameError:
@@ -146,10 +159,10 @@ try:
     if ENABLE_FRAMETIME_MEASUREMENT:
         # outputDir/baseFilename 설정을 if 블록 안으로 이동:
         # 비활성화 시 위 '캡처 설정'의 출력 경로/파일명을 덮어쓰지 않도록 함
-        output_dir = OUTPUT_BASE + "/frame_time/proposed_" + CAMERA_ANIMATION
+        output_dir = OUTPUT_BASE + "/frame_time/modified_" + CAMERA_ANIMATION
         os.makedirs(output_dir, exist_ok=True)   # 캡처 폴더가 없으면 생성
         m.frameCapture.outputDir    = output_dir
-        m.frameCapture.baseFilename = "proposed"
+        m.frameCapture.baseFilename = "modified"
 
         # m.clock.frame은 read-only라 리셋 불가 → 현재값 기준 절대 프레임 번호 계산
         base = m.clock.frame
