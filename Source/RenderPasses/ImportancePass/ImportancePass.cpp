@@ -97,6 +97,7 @@ ImportancePass::ImportancePass(ref<Device> pDevice, const Properties& props)
     for (const auto& [key, value] : props)
     {
         if (key == "halfResEnemyField") mHalfResEnemyField = value;
+        else if (key == "fixedTimeStep") mFixedTimeStep = value;
         else logWarning("ImportancePass: Unknown property '{}'.", key);
     }
 
@@ -109,6 +110,7 @@ Properties ImportancePass::getProperties() const
 {
     Properties props;
     props["halfResEnemyField"] = mHalfResEnemyField;
+    props["fixedTimeStep"] = mFixedTimeStep;
     return props;
 }
 
@@ -412,8 +414,8 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     if (mFirstTick) mStartTick = now;
     const float dt = mFirstTick
         ? 0.f
-        : std::chrono::duration<float>(now - mLastTick).count();
-    const double time = std::chrono::duration<double>(now - mStartTick).count();
+        : mFixedTimeStep ? 1.f / 60.f : std::chrono::duration<float>(now - mLastTick).count();
+    const double time = mFixedTimeStep ? mFrame / 60.0 : std::chrono::duration<double>(now - mStartTick).count();
     mLastTick  = now;
     mFirstTick = false;
 
@@ -429,14 +431,6 @@ void ImportancePass::execute(RenderContext* pRenderContext, const RenderData& re
     IMP_CPU_MARK(kMarkGather);
     mCB.activeTask = static_cast<uint32_t>(mClassifier.update(input, hasEnemy ? &enemy : nullptr));
     IMP_CPU_MARK(kMarkClassify);
-
-    // [디버그] Flick 후보 구간의 신호를 기록한다: 적이 보이고 ω 가 ω_scan 이상이거나, 이미 Flick 인 프레임.
-    {
-        const TaskSignals& sig = mClassifier.getSignals();
-        if (sig.enemyVisible && (sig.omega >= mClassifier.getConfig().omegaScan || mClassifier.getTask() == UserTask::Flick))
-            logInfo("ImportancePass: flick-debug task={} omega={:.1f} dTheta/dt={:.1f} theta={:.2f} fire={} latencyFrames={}",
-                toString(mClassifier.getTask()), sig.omega, sig.dThetaDt, sig.theta, sig.fire, sig.enemyLatencyFrames);
-    }
 
     mObjectIdConnected = renderData.getTexture(kInObjID) != nullptr;
 

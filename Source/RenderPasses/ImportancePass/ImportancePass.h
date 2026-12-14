@@ -203,6 +203,8 @@ private:
 
     // 패스 속성 (R-1.1). v2 에서 쓴다. 지금은 값만 보관하고 동작은 바꾸지 않는다.
     bool mHalfResEnemyField = true;   // T-09: 사용자 결정으로 기본값 true (S-6.1·S-7.2 실패 상태). v0·v1 은 스크립트가 false 를 명시한다
+    // 품질 캡처용: 실제 경과 시간 대신 프레임당 1/60초로 task 신호를 계산한다 (카메라 애니메이션의 고정 스텝과 일치)
+    bool mFixedTimeStep = false;
 
     static constexpr uint32_t kHistBins = 8;
     float mHistogram[kHistBins] = {};
