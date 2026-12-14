@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
-from Experiments import config
+import config
 _cfg = config.PRESETS[config.CURRENT_PRESET]["pyscene"]
 CAMERA_ANIMATION = _cfg["CAMERA_ANIMATION"]
 

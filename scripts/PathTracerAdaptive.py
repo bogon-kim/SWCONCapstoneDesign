@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
-from Experiments import config
+import config
 _cfg = config.PRESETS[config.CURRENT_PRESET]["modified"]
 ENABLE_AUTO_CAPTURE = _cfg["ENABLE_AUTO_CAPTURE"]
 ENABLE_FRAMETIME_MEASUREMENT = _cfg["ENABLE_FRAMETIME_MEASUREMENT"]
@@ -30,7 +30,10 @@ def render_graph_AdaptivePathTracer():
     GBufferRT = createPass("GBufferRT")
     g.addPass(GBufferRT, "GBufferRT")
 
-    ImportancePass = createPass("ImportancePass", {'halfResEnemyField': _flags["halfResEnemyField"]})
+    ImportancePass = createPass("ImportancePass", {
+        'halfResEnemyField': _flags["halfResEnemyField"],
+        'fixedTimeStep': ENABLE_AUTO_CAPTURE,   # 품질 캡처에서만 task 신호를 1/60초 고정 간격으로 계산
+    })
     g.addPass(ImportancePass, "ImportancePass")
 
     SampleCountPass = createPass("SampleCountPass", {'sTarget': 4, 'fastAllocation': _flags["fastAllocation"]})  # 예산 B = 4 · 픽셀 수 (A=Baseline의 4spp와 일치)

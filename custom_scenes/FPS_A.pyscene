@@ -6,7 +6,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
 # 재생할 task: 'hold', 'scan', 'traverse', 'track', 'flick'
-from Experiments import config
+import config
 _cfg = config.PRESETS[config.CURRENT_PRESET]["pyscene"]
 TASK = _cfg["TASK"]
 
@@ -171,5 +171,5 @@ _RECORDED_ANIM_FILES = {
     # 'flick': 'flick_keys_anim.py',   # 추후 추가
 }
 if TASK in _RECORDED_ANIM_FILES:
-    _anim_path = Path(__file__).resolve().parent.parent / 'Experiments' / 'New' / 'recordings' / _RECORDED_ANIM_FILES[TASK]
+    _anim_path = Path(__file__).resolve().parent.parent / 'recordings' / _RECORDED_ANIM_FILES[TASK]
     exec(_anim_path.read_text(encoding='utf-8'))

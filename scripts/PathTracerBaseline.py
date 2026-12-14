@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
-from Experiments import config
+import config
 _cfg = config.PRESETS[config.CURRENT_PRESET]["baseline"]
 
 def render_graph_PathTracerBaseline():
